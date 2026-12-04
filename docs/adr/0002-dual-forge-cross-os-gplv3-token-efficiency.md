@@ -1,6 +1,6 @@
 # ADR-0002: Dual-Forge CI, Dual-OS Scripts, GPL-3.0-or-Later Gate & Hard Token Ceilings
 
-- **Status:** `Accepted`
+- **Status:** `Accepted` *(CI pinning and Gitleaks image refined by ADR-0003)*
 - **Date:** `2026-12-04`
 - **Owners:** Template Architecture
 - **Refs:** `docs/specs.md` (`SEC-002`, `SEC-003`, `FR-001`, `NFR-001`, `NFR-002`), `docs/adr/0001-vibe-coding-conventions.md`

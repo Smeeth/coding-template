@@ -29,3 +29,6 @@
 
 - **2026-12-04 — Fix `@problems` diagnostics (Markdownlint + PowerShell conventions):** Added `.markdownlint.yaml` (`MD013: false`), fixed 51 `MD022`/`MD031`/`MD032`/`MD033` issues across 11 `.md` files, and hardened `scripts/worktree.ps1` (`Stop-WithError`, `Test-TaskName`, `Get-RepoPath`, `\A...\z`).
   **Verify:** L1 `verify.ps1` & WSL2 `verify.sh` exited `0`, `0` markdownlint errors (`always_on` `5,093` B); L2 `auditor` `PASS` (`0` Blockers). **Refs:** `.markdownlint.yaml`, `scripts/worktree.ps1`, `docs/task_on_hand.md`.
+
+- **2026-12-04 — Immutable CI pinning, MIT Gitleaks OCI scan, Renovate & engineering-playbooks:** Replaced proprietary `gitleaks-action` (root-commit bug + Node 20) with MIT `ghcr.io/gitleaks/gitleaks:v8.30.1@sha256` + `safe.directory`, SHA-pinned `actions/checkout@v7.0.1` on both forges, added `renovate.json` (incl. Forgejo URL manager), `ADR-0003`, and on-demand `engineering-playbooks` skill.
+  **Verify:** L1 `verify.ps1` & WSL2 `verify.sh` exit `0` (`PyYAML`/JSON/regex OK, `always_on` `5,093` B); L2 `auditor` `PASS` (`0` Blockers, `[W-01]`–`[W-04]` resolved). **Refs:** `.github/workflows/ci.yaml`, `.forgejo/workflows/ci.yaml`, `renovate.json`, `.agents/skills/engineering-playbooks/`, `docs/adr/0003-ci-immutable-pinning-mit-gitleaks-and-playbooks.md`.

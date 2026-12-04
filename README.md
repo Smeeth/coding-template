@@ -23,7 +23,7 @@ Discover -> Spec / ADR -> Isolate (Worktree) -> Implement -> Verify (3-Layer Gat
 | `.agents/rules/git-and-worktrees.md` | `model_decision` | Protect `main`, isolated worktrees, Conventional Commits |
 | `.agents/rules/verification-gate.md` | `model_decision` | Mandatory 3-layer gate (L1 scripts, L2 auditor, L3 human sign-off) |
 | `.agents/rules/config-files.md` | `glob` (`*.yaml`, `*.json`, `*.toml`, `Dockerfile*`, ...) | `.yaml` preference, pinned versions (no `:latest`), non-root, zero secrets |
-| `.agents/skills/*/SKILL.md` | Progressive (`<= 100` lines each) | `discover-and-spec`, `write-adr`, `worktree-task`, `audit-and-verify`, `session-handoff` |
+| `.agents/skills/*/SKILL.md` | Progressive (`<= 100` lines each) | `discover-and-spec`, `write-adr`, `worktree-task`, `audit-and-verify`, `session-handoff`, `engineering-playbooks` |
 | `.agents/agents/auditor/agent.md` | Read-only subagent | Fresh-context L2 audit against specs, ADRs, security, and `GPL-3.0-or-later` |
 
 > Use `/learn` to persist recurring lessons into `.agents/rules/` or `.agents/skills/` rather than expanding `AGENTS.md`.
@@ -43,7 +43,8 @@ Discover -> Spec / ADR -> Isolate (Worktree) -> Implement -> Verify (3-Layer Gat
 
 ## Dual-Forge CI & Dual-Remote Git (Codeberg + GitHub)
 
-- **CI (DRY):** `.github/workflows/ci.yaml` and `.forgejo/workflows/ci.yaml` both run pinned Gitleaks secret scanning and delegate verification to `./scripts/verify.sh`.
+- **CI (DRY & Immutable Pins):** `.github/workflows/ci.yaml` and `.forgejo/workflows/ci.yaml` both run the MIT-licensed Gitleaks OCI image (pinned by version + `@sha256` digest), pin `actions/checkout` by immutable commit SHA (Node 24), and delegate verification to `./scripts/verify.sh`.
+- **Automated Pin Updates:** `renovate.json` (`config:best-practices` + `pre-commit`) automates SHA, OCI digest, and hook updates across both GitHub and Codeberg (enable the Renovate app/bot, or add `.github/dependabot.yml` for GitHub-only updates).
 - **Push to both Codeberg and GitHub:**
 
 ```sh

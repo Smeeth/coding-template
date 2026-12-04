@@ -17,7 +17,7 @@
 
 - **Status:** `Accepted`
 - **Acceptance Criteria:**
-  - Both CI workflows set `permissions: contents: read` and pin all actions, runners, and container images (zero `:latest` / `-latest`).
+  - Both CI workflows set `permissions: contents: read`, pin runners explicitly, pin actions by immutable commit SHA and container images by version + `@sha256` digest (zero `:latest` / `-latest` / floating `@main`), and include `renovate.json` for automated dual-forge pin updates.
   - `scripts/worktree.sh` and `scripts/worktree.ps1` reject path traversal (`..`, `/`, `\`) and invalid task names.
 
 ### SEC-003: Mandatory `GPL-3.0-or-later` License & Compatibility Gate
