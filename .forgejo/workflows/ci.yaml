@@ -1,0 +1,54 @@
+# .forgejo/workflows/ci.yaml
+# Codeberg / Forgejo Actions CI delegating verification to scripts/verify.sh plus Gitleaks container scan.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+name: CI Verification Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    # Use codeberg-small on Codeberg hosted runners, or 'docker' + pinned image on self-hosted Forgejo runners.
+    runs-on: codeberg-small
+    steps:
+      - name: Checkout repository
+        uses: https://code.forgejo.org/actions/checkout@v4.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run Gitleaks (pinned OCI image)
+        uses: docker://zricethezav/gitleaks:v8.24.2
+        with:
+          args: git --config=.gitleaks.toml --redact --verbose
+
+  verify:
+    name: Verify Gate (scripts/verify.sh)
+    runs-on: codeberg-small
+    # For self-hosted Docker runners, pin an explicit image (never :latest):
+    # container:
+    #   image: docker.io/library/ubuntu:24.04
+    needs: [secret-scan]
+    steps:
+      - name: Checkout repository
+        uses: https://code.forgejo.org/actions/checkout@v4.2
+        with:
+          persist-credentials: false
+
+      # --- Optional project toolchain setup (pin exact versions; never :latest) ---
+
+      - name: Run Layer-1 verification script
+        run: bash ./scripts/verify.sh

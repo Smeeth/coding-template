@@ -1,0 +1,54 @@
+# .github/workflows/ci.yaml
+# GitHub Actions CI delegating verification to scripts/verify.sh plus Gitleaks secret scan.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+name: CI Verification Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_VERSION: "8.24.2"
+
+  verify:
+    name: Verify Gate (scripts/verify.sh)
+    runs-on: ubuntu-24.04
+    needs: [secret-scan]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+
+      # --- Optional project toolchain setup (pin exact versions; never :latest) ---
+      # - name: Setup runtime
+      #   uses: <official-setup-action>@<pinned-version>
+
+      - name: Run Layer-1 verification script
+        run: bash ./scripts/verify.sh

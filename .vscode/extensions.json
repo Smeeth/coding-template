@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "editorconfig.editorconfig",
+    "redhat.vscode-yaml",
+    "davidanson.vscode-markdownlint",
+    "timonwong.shellcheck"
+  ]
+}

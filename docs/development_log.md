@@ -1,0 +1,31 @@
+# Entwicklungsprotokoll (`docs/development_log.md`)
+
+> **STRIKTE APPEND-ONLY-REGEL:**
+> Bestehende Einträge in dieser Datei werden **niemals** umgeschrieben, gekürzt, umsortiert oder gelöscht.
+> Korrekturen oder Rücknahmen erfolgen ausschließlich über einen neuen datierten Eintrag am Ende dieser Datei.
+
+## Eintragsformat
+
+```markdown
+## YYYY-MM-DD — <Kurztitel der Änderung>
+
+- **Änderung:** Was konkret erstellt, geändert oder verifiziert wurde.
+- **Ursache:** Auslösender Task, Spec-ID, Bug oder Architekturentscheidung.
+- **Verifikation:** Ausgeführte Checks/Audits und deren reales Ergebnis.
+- **Referenzen:** Relevante Pfade, ADRs, PRPs oder Commit-Hashes.
+```
+
+---
+
+## 2026-12-04 — Initiales Universal Vibe-Coding Template erstellt
+
+- **Änderung:** Sprach-, framework- und zweckunabhängiges Vorlagen-Repository aufgebaut: `AGENTS.md`, 6 flache Regeln unter `.agents/rules/`, 5 prozedurale Skills unter `.agents/skills/`, schreibgeschützter Subagent `.agents/agents/auditor/agent.md`, lebende Projektdokumentation unter `docs/` (inkl. `ADR-0001` und PRP-Vorlage), universelle Dotfiles, GitHub-Actions-CI-Skelett, POSIX-Skripte (`scripts/verify.sh`, `scripts/worktree.sh`) und Root-Standarddokumente.
+- **Ursache:** Schaffung einer wiederverwendbaren Ausgangsbasis nach Google-Antigravity-IDE-Spezifikationen zur Vermeidung von Kontextverlust, Architektur-Erosion, ungetesteten Änderungen auf `main` und Secret-Leaks.
+- **Verifikation:** Vollständiges Selbst-Audit (Frontmatter-Validierung, Regel-Flachheit, Skill-Limits, Pfad- und `@`-Referenzkonsistenz, Syntaxchecks für Configs und POSIX-Skripte, Token-Budget-Prüfung).
+- **Referenzen:** `AGENTS.md`, `docs/adr/0001-vibe-coding-conventions.md`, `docs/specs.md`, `scripts/verify.sh`, `scripts/worktree.sh`
+
+- **2026-12-04 — Dual-forge, dual-OS, GPL-3.0-or-later & token-efficiency refactor:** Rewrote docs/rules/skills in terse English (`always_on <= 6,000` B), added Codeberg `.forgejo/workflows/ci.yaml`, PowerShell 7+ script parity, canonical GPLv3 `LICENSE`, and SPDX/license gates.
+  **Verify:** `verify.ps1` & WSL2 `verify.sh` exited `0`; `always_on` `5,091` B (`1,273` tok); `LICENSE` `674` L / `35,149` B. **Refs:** `docs/adr/0002-dual-forge-cross-os-gplv3-token-efficiency.md`, `AGENTS.md`, `scripts/verify.ps1`, `.forgejo/workflows/ci.yaml`.
+
+- **2026-12-04 — Fix `@problems` diagnostics (Markdownlint + PowerShell conventions):** Added `.markdownlint.yaml` (`MD013: false`), fixed 51 `MD022`/`MD031`/`MD032`/`MD033` issues across 11 `.md` files, and hardened `scripts/worktree.ps1` (`Stop-WithError`, `Test-TaskName`, `Get-RepoPath`, `\A...\z`).
+  **Verify:** L1 `verify.ps1` & WSL2 `verify.sh` exited `0`, `0` markdownlint errors (`always_on` `5,093` B); L2 `auditor` `PASS` (`0` Blockers). **Refs:** `.markdownlint.yaml`, `scripts/worktree.ps1`, `docs/task_on_hand.md`.

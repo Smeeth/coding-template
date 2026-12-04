@@ -1,0 +1,72 @@
+# .gitignore
+# Exclude secrets, worktrees, OS/IDE caches, and temporary artifacts; uncomment stack blocks after fork.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# --- Secrets & Env (NEVER commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.secret
+*secrets*.local.*
+id_rsa
+id_ed25519
+
+# --- Isolated Git Worktrees ---
+.worktrees/
+
+# --- OS Artifacts (Windows / macOS / Linux) ---
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# --- Editor / IDE Caches (keep shared .vscode/settings.json & extensions.json) ---
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.iml
+*.swp
+*.swo
+*.swn
+*.bak
+*.orig
+
+# --- Logs, Caches & Temp Files ---
+*.log
+logs/
+tmp/
+temp/
+.cache/
+.tmp/
+coverage/
+*.tmp
+
+# --- Stack Extensions (uncomment as needed after fork) ---
+# Node.js / TypeScript: node_modules/ dist/ build/ .next/ .nuxt/ .turbo/
+# Python: __pycache__/ *.py[cod] .venv/ venv/ .pytest_cache/ .mypy_cache/ .ruff_cache/
+# Go: bin/ *.test *.out
+# Rust: target/
+# JVM: .gradle/ build/ target/ *.class
+# .NET: bin/ obj/
+# IaC (Terraform/OpenTofu): .terraform/ *.tfstate *.tfstate.* *.tfvars !*.tfvars.example
