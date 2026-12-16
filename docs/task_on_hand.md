@@ -2,28 +2,29 @@
 
 > Prune completed noise at every handoff. Keep only active state, open blockers, remaining steps, and next action.
 
-- **Task:** CI immutable pinning, MIT Gitleaks OCI scan, Renovate & `engineering-playbooks` skill
-- **Status:** `Ready for Layer-3 Human Merge Approval`
-- **Branch / Worktree:** `fix/ci-gitleaks-and-playbooks` (`.worktrees/ci-gitleaks-and-playbooks`)
-- **Refs:** `docs/specs.md` (`SEC-001`, `SEC-002`, `SEC-003`, `FR-001`, `NFR-001`), `docs/adr/0003-ci-immutable-pinning-mit-gitleaks-and-playbooks.md`
+- **Task:** Template v2 security hardening, `.gitignore`-aware performance, rule deduplication & Antigravity orchestration
+- **Status:** `Ready for Layer-2 Audit & Layer-3 Human Merge Approval`
+- **Branch / Worktree:** `feat/template-v2-hardening` (`.worktrees/template-v2-hardening`)
+- **Refs:** `docs/specs.md` (`SEC-001`, `SEC-002`, `SEC-003`, `FR-001`, `NFR-001`, `NFR-003`), `docs/adr/0004-security-hooks-triage-and-antigravity-orchestration.md`
 
 ## Open Checkboxes
 
-- [ ] Review Layer-3 summary and merge `fix/ci-gitleaks-and-playbooks` into `main` (then remove worktree via `worktree.ps1 remove ci-gitleaks-and-playbooks`)
-- [ ] Verify first hosted CI runs on GitHub (`ubuntu-24.04`) and Codeberg (`codeberg-small`, Node 24 checkout compatibility)
-- [ ] Enable Renovate app/bot (or add optional GitHub-only `.github/dependabot.yml`) for automated pin-update PRs
-- [ ] Post-fork setup: enable `git config commit.template .gitmessage`, replace `SECURITY.md` contact, run `discover-and-spec`
-- [ ] Follow-up hardening (from prior L2 `[W-02]`): validate `$BaseRef`/`$BranchName` against leading `-` via `git check-ref-format --branch` in `scripts/worktree.sh` and `scripts/worktree.ps1`
+- [x] Harden `scripts/worktree.*`, `scripts/verify.*`, `.gitleaks.toml`, `.pre-commit-config.yaml`, CI workflows, `.agents/hooks.json` + `scripts/agent-guard.py`, and `auditor`
+- [x] Add dual-OS self-tests (`tests/test_scripts.sh`, `tests/test_scripts.ps1`) and deduplicate rules with Tier 0/1/2 triage
+- [x] Add `antigravity-orchestration` (incl. Claude `/swarm` protocol), `debugging` playbook, and `bootstrap-project` skills
+- [x] Run L1 verification (`verify.ps1`, `verify.sh`, `test_scripts.ps1` 23/23, `test_scripts.sh` 24/24)
+- [ ] Run L2 fresh-context `auditor` and merge `feat/template-v2-hardening` into `main` after human approval
+- [ ] Post-fork setup: run `.agents/skills/bootstrap-project/SKILL.md` on downstream project repositories
 
 ## Open Questions & Blockers
 
-- None for this branch. Project domain/stack remain template placeholders until post-fork discovery.
+- None. Note: WSL2 `git` cannot dereference Windows `C:/` `.git` worktree pointer files from inside `.worktrees/`; run `verify.sh` cleanly in GitHub/Forgejo CI or native WSL2 clones for tracked-file checks, while `test_scripts.sh` validates full Git + `worktree.sh` behavior in `/tmp`.
 
 ## Last Verification
 
-- **L1:** Passed (`verify.ps1` + WSL2 `verify.sh` exit `0`, PyYAML/JSON valid, Renovate Forgejo regex matched 2/2 pins, `AGENTS.md` `40` L, `always_on` `5,093` B / `1,274` tok, `engineering-playbooks/SKILL.md` `38` L).
-- **L2:** Passed (`auditor` subagent verdict `PASS`, `0` Blockers, `0` license/secret violations; all 4 warnings `[W-01]`–`[W-04]` resolved).
+- **L1:** Passed (`verify.ps1`, `verify.ps1 -GitleaksExternal`, `verify.sh` exit `0`; `test_scripts.ps1` `23/23`, `test_scripts.sh` `24/24`; `always_on=3,604 B`, `metadata=3,119 B`, `AGENTS.md=27 L`).
+- **L2:** Pending fresh-context `auditor` subagent review.
 
 ## Next Concrete Step
 
-Await Layer-3 human sign-off to merge `fix/ci-gitleaks-and-playbooks` into `main`, push, and clean up `.worktrees/ci-gitleaks-and-playbooks`.
+Complete L2 fresh-context audit and present Layer-3 summary for human sign-off to merge `feat/template-v2-hardening` into `main`.
