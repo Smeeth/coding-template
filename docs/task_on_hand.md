@@ -2,15 +2,17 @@
 
 > Prune completed noise at every handoff. Keep only active state, open blockers, remaining steps, and next action.
 
-- **Task:** None — Clean Template v2 Baseline
-- **Status:** `Clean Template Baseline`
-- **Branch / Worktree:** `main` (create `.worktrees/<task>` before editing)
-- **Refs:** `docs/specs.md`, `docs/adr/0004-security-hooks-triage-and-antigravity-orchestration.md`
+- **Task:** Author English usage guide (`USAGE.md`) and German translation (`ANLEITUNG.md`)
+- **Status:** `Ready for Layer-2 Audit & Layer-3 Human Merge Approval`
+- **Branch / Worktree:** `docs/usage-and-anleitung` (`.worktrees/usage-guides`)
+- **Refs:** `USAGE.md`, `ANLEITUNG.md`, `README.md`, `docs/specs.md` (`NFR-001`, `NFR-003`)
 
 ## Open Checkboxes
 
-- [ ] Post-fork setup: run `.agents/skills/bootstrap-project/SKILL.md` on downstream project repositories
-- [ ] Verify first hosted CI runs on GitHub (`ubuntu-24.04`, `verify.sh --strict`) and Codeberg (`codeberg-small`)
+- [x] Author comprehensive English guide (`USAGE.md`) and idiomatic German translation (`ANLEITUNG.md`)
+- [x] Link both guides in `README.md` and sync `docs/development_log.md`
+- [ ] Run L1 (`verify.ps1`, `verify.sh`, relative link check) and L2 fresh-context `auditor`
+- [ ] Merge `docs/usage-and-anleitung` into `main` after human approval (then remove `.worktrees/usage-guides`)
 
 ## Open Questions & Blockers
 
@@ -18,9 +20,8 @@
 
 ## Last Verification
 
-- **L1:** Passed (`verify.ps1`, `verify.ps1 -GitleaksExternal`, `verify.sh` exit `0`; `test_scripts.ps1` `29/29`, `test_scripts.sh` `30/30`; `always_on=3,604 B`, `metadata=3,119 B`, `AGENTS.md=27 L`).
-- **L2:** Passed (`auditor` subagent verdict `PASS`, `0` Blockers, `0` Warnings).
+- Pending final post-commit L1 + L2 gate run.
 
 ## Next Concrete Step
 
-Start new feature or post-fork project setup in an isolated worktree via `.agents/skills/bootstrap-project/SKILL.md` or `.agents/skills/worktree-task/SKILL.md`.
+Commit atomic documentation changes in `.worktrees/usage-guides`, run L1 + L2 verification, and await Layer-3 merge sign-off.

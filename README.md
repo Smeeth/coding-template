@@ -4,6 +4,8 @@ Language-agnostic, dual-forge (**GitHub + Codeberg/Forgejo**), dual-OS (**WSL2 U
 
 Prevents cross-session context loss, architecture drift, untested edits on `main`, secret leaks, and license conflicts while enforcing deterministic hooks, hard token budgets, and multi-agent orchestration.
 
+> **Guides:** [English Usage Guide (`USAGE.md`)](./USAGE.md) | [Deutsche Anleitung (`ANLEITUNG.md`)](./ANLEITUNG.md)
+
 ## Priority Order & Risk-Tiered Loop
 
 **Priority:** `Security > Performance > Usability`

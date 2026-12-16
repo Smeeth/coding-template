@@ -35,3 +35,6 @@
 
 - **2026-12-16 — Template v2 hardening, token efficiency & Antigravity orchestration:** Closed script/worktree injection and subdir `.env` gaps, added `.agents/hooks.json` + `agent-guard.py`, `.gitignore`-aware `verify.*`, dual-OS `tests/`, 3-tier triage (`always_on` < 4 KB), `antigravity-orchestration` (Claude `/swarm`), `debugging` playbook, and `bootstrap-project`.
   **Verify:** L1 `verify.ps1`/`verify.sh` exit `0`, `test_scripts.ps1` `23/23`, `test_scripts.sh` `24/24` (`always_on=3,604 B`, `metadata=3,119 B`). **Refs:** `docs/adr/0004-security-hooks-triage-and-antigravity-orchestration.md`, `scripts/verify.*`, `scripts/agent-guard.py`, `tests/test_scripts.*`, `.agents/skills/antigravity-orchestration/`.
+
+- **2026-12-16 — Project usage guides (`USAGE.md` & `ANLEITUNG.md`):** Added step-by-step English guide (`USAGE.md`) and German translation (`ANLEITUNG.md`) covering bootstrap, risk tiers, Orchestrator vs. Claude `/swarm`, hooks, dual-OS verification, and troubleshooting, linked from `README.md`.
+  **Verify:** Pending L1 + L2 gate. **Refs:** `USAGE.md`, `ANLEITUNG.md`, `README.md`, `docs/task_on_hand.md`.
