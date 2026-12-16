@@ -11,9 +11,6 @@
   "[markdown]": {
     "files.trimTrailingWhitespace": false
   },
-  "files.exclude": {
-    "**/.worktrees": true
-  },
   "search.exclude": {
     "**/.worktrees": true,
     "**/.git": true
