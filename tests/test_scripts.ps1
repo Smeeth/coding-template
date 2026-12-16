@@ -153,14 +153,34 @@ try {
 
   # 3. agent-guard.py deterministic hook tests
   $fxJson = $fixture -replace '\\', '/'
+  $tmpJson = $tmpDir -replace '\\', '/'
   Assert-GuardDecision 'agent-guard denies rm -rf' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"rm -rf /tmp/foo`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies split rm -r -f' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"rm -r -f /tmp/foo`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard denies git push --force' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git push --force origin main`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies chained git push -f; echo hi' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git push -f; echo hi`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies git checkout -f' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git checkout -f`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard asks on direct git commit on main' 'force_ask' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git commit -m test`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard fails closed when git commit target dir is not a repo' 'force_ask' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git commit -m test`"}},`"cwd`":`"$tmpJson`"}"
   Assert-GuardDecision 'agent-guard allows git status' 'allow' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git status`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard denies read_file on backend/.env' 'deny' "{`"toolCall`":{`"name`":`"read_file`",`"args`":{`"Path`":`"$fxJson/backend/.env`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies uppercase .ENV' 'deny' "{`"toolCall`":{`"name`":`"read_file`",`"args`":{`"Path`":`"$fxJson/backend/.ENV`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard denies read_file on keys/id_rsa' 'deny' "{`"toolCall`":{`"name`":`"read_file`",`"args`":{`"Path`":`"$fxJson/keys/id_rsa`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard allows read_file on .env.example' 'allow' "{`"toolCall`":{`"name`":`"read_file`",`"args`":{`"Path`":`"$fxJson/.env.example`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard fails closed (force_ask) on malformed JSON' 'force_ask' '{not-valid-json'
+
+  Push-Location (Join-Path $fixture '.agents')
+  try {
+    $hookOut = "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git status`"}},`"cwd`":`"$fxJson`"}" | & $pyExe '..\scripts\agent-guard.py'
+    if ($LASTEXITCODE -eq 0 -and ($hookOut | ConvertFrom-Json).decision -eq 'allow') {
+      Write-Output '[PASS] hooks.json relative ../scripts/agent-guard.py works from .agents/ CWD'
+      $script:PassCount++
+    } else {
+      [Console]::Error.WriteLine('[FAIL] hooks.json relative ../scripts/agent-guard.py from .agents/ CWD')
+      $script:FailCount++
+    }
+  } finally {
+    Pop-Location
+  }
 
   Write-Output "`n[SUMMARY] Passed: $($script:PassCount), Failed: $($script:FailCount)"
   if ($script:FailCount -gt 0) { exit 1 }

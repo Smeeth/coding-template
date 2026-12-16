@@ -20,11 +20,11 @@ FILE_TOOLS = {
 }
 
 SECRET_EXT_RE = re.compile(r"\.(pem|key|p12|pfx|jks|keystore)$", re.IGNORECASE)
-KEY_NAME_RE = re.compile(r"^(id_rsa|id_ed25519)$")
+KEY_NAME_RE = re.compile(r"^(id_rsa|id_ed25519)$", re.IGNORECASE)
 
 DESTRUCTIVE_PATTERNS = [
     (
-        re.compile(r"(?:^|[;&|(\s])rm\s+[^;&|\n]*(?:-[A-Za-z]*r[A-Za-z]*f|-[A-Za-z]*f[A-Za-z]*r|--recursive\b.*--force\b|--force\b.*--recursive\b)"),
+        re.compile(r"(?:^|[;&|(\s])rm\s+(?=[^;&|\n]*(?:-[A-Za-z]*r\b|--recursive\b))(?=[^;&|\n]*(?:-[A-Za-z]*f\b|--force\b))"),
         "Blocked destructive recursive forced delete (`rm -rf`).",
     ),
     (
@@ -40,12 +40,12 @@ DESTRUCTIVE_PATTERNS = [
         "Blocked destructive `git clean -f`.",
     ),
     (
-        re.compile(r"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:--force(?:-with-lease)?\b|\s-f(?:\s|$))"),
+        re.compile(r"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:--force(?:-with-lease)?\b|\s-f(?=[;&|\s]|$))"),
         "Blocked forced `git push`.",
     ),
     (
-        re.compile(r"\bgit\b[^;&|\n]*\b(?:checkout\s+--\s|restore\s)"),
-        "Blocked destructive working-tree discard (`git checkout --` / `git restore`).",
+        re.compile(r"\bgit\b[^;&|\n]*\b(?:checkout\s+(?:--\s|(?:-[A-Za-z]*f|--force)\b)|restore\s)"),
+        "Blocked destructive working-tree discard (`git checkout` / `git restore`).",
     ),
 ]
 
@@ -79,14 +79,27 @@ def check_run_command(args: dict, cwd: str) -> None:
             target_dir = m_dir.group(1) or m_dir.group(2) or m_dir.group(3) or target_dir
         try:
             res = subprocess.run(
-                ["git", "-C", target_dir, "rev-parse", "--abbrev-ref", "HEAD"],
+                ["git", "-C", target_dir, "symbolic-ref", "--quiet", "--short", "HEAD"],
                 capture_output=True,
                 text=True,
                 timeout=3,
                 check=False,
             )
+            if res.returncode != 0:
+                res = subprocess.run(
+                    ["git", "-C", target_dir, "rev-parse", "--abbrev-ref", "HEAD"],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                    check=False,
+                )
             branch = res.stdout.strip()
-            if res.returncode == 0 and branch in ("main", "master"):
+            if res.returncode != 0:
+                emit(
+                    "force_ask",
+                    "Could not verify target Git branch before `git commit`; confirm manually.",
+                )
+            if branch in ("main", "master"):
                 emit(
                     "force_ask",
                     f"Direct `git commit` on protected branch `{branch}` detected. Use `.worktrees/<task>` or confirm explicit Tier-0 exception.",
@@ -114,8 +127,9 @@ def check_file_tool(args: dict) -> None:
 
     norm = raw_path.replace("\\", "/").rstrip("/")
     basename = norm.rsplit("/", 1)[-1]
+    b_lower = basename.lower()
 
-    if basename == ".env" or (basename.startswith(".env.") and basename != ".env.example"):
+    if b_lower == ".env" or (b_lower.startswith(".env.") and b_lower != ".env.example"):
         emit("deny", f"Blocked access to secret env file `{basename}`. Use `.env.example` placeholders only.")
 
     if SECRET_EXT_RE.search(basename) or KEY_NAME_RE.match(basename):

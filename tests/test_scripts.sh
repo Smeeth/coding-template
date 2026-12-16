@@ -170,20 +170,34 @@ rm -f "$FIXTURE/scripts/no_spdx.sh"
 # 3. agent-guard.py deterministic hook tests
 assert_guard_decision "agent-guard denies rm -rf" "deny" \
   "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"rm -rf /tmp/foo\"}},\"cwd\":\"$FIXTURE\"}"
+assert_guard_decision "agent-guard denies split rm -r -f" "deny" \
+  "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"rm -r -f /tmp/foo\"}},\"cwd\":\"$FIXTURE\"}"
 assert_guard_decision "agent-guard denies git push --force" "deny" \
   "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"git push --force origin main\"}},\"cwd\":\"$FIXTURE\"}"
+assert_guard_decision "agent-guard denies chained git push -f; echo hi" "deny" \
+  "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"git push -f; echo hi\"}},\"cwd\":\"$FIXTURE\"}"
+assert_guard_decision "agent-guard denies git checkout -f" "deny" \
+  "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"git checkout -f\"}},\"cwd\":\"$FIXTURE\"}"
 assert_guard_decision "agent-guard asks on direct git commit on main" "force_ask" \
   "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"git commit -m test\"}},\"cwd\":\"$FIXTURE\"}"
+assert_guard_decision "agent-guard fails closed (force_ask) when git commit target dir is not a repo" "force_ask" \
+  "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"git commit -m test\"}},\"cwd\":\"$TMP_DIR\"}"
 assert_guard_decision "agent-guard allows git status" "allow" \
   "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"git status\"}},\"cwd\":\"$FIXTURE\"}"
 assert_guard_decision "agent-guard denies read_file on backend/.env" "deny" \
   "{\"toolCall\":{\"name\":\"read_file\",\"args\":{\"Path\":\"$FIXTURE/backend/.env\"}},\"cwd\":\"$FIXTURE\"}"
+assert_guard_decision "agent-guard denies uppercase .ENV" "deny" \
+  "{\"toolCall\":{\"name\":\"read_file\",\"args\":{\"Path\":\"$FIXTURE/backend/.ENV\"}},\"cwd\":\"$FIXTURE\"}"
 assert_guard_decision "agent-guard denies read_file on keys/id_rsa" "deny" \
   "{\"toolCall\":{\"name\":\"read_file\",\"args\":{\"Path\":\"$FIXTURE/keys/id_rsa\"}},\"cwd\":\"$FIXTURE\"}"
 assert_guard_decision "agent-guard allows read_file on .env.example" "allow" \
   "{\"toolCall\":{\"name\":\"read_file\",\"args\":{\"Path\":\"$FIXTURE/.env.example\"}},\"cwd\":\"$FIXTURE\"}"
 assert_guard_decision "agent-guard fails closed (force_ask) on malformed JSON" "force_ask" \
   "{not-valid-json"
+
+# Verify hooks.json relative path from .agents/ CWD
+assert_ok "hooks.json relative ../scripts/agent-guard.py works from .agents/ CWD" \
+  bash -c "cd '$FIXTURE/.agents' && printf '%s' '{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"git status\"}},\"cwd\":\"$FIXTURE\"}' | '$PY_BIN' ../scripts/agent-guard.py | grep -q '\"allow\"'"
 
 printf '\n[SUMMARY] Passed: %d, Failed: %d\n' "$PASS_COUNT" "$FAIL_COUNT"
 [[ "$FAIL_COUNT" -eq 0 ]]
