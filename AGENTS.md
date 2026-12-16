@@ -1,40 +1,27 @@
 # AGENTS.md — Universal Vibe-Coding Manual
 
-Language-agnostic, dual-forge (GitHub + Codeberg), dual-OS (WSL2 + PowerShell 7+), `GPL-3.0-or-later` template preventing context loss, architecture drift, untested `main` edits, and leaks.
+Language-agnostic, dual-forge (GitHub + Codeberg), dual-OS (WSL2 + PowerShell 7+), `GPL-3.0-or-later` template. **Priority:** `Security > Performance > Usability`.
 
-**Priority Order:** `Security > Performance > Usability` (higher tier always wins).
+## Risk Triage
 
-## Mandatory 6-Phase Loop
+- **Tier 0** (trivial typo/comment/docs polish, zero behavioral/security impact): L1 verify only; no PRP or L2 subagent required.
+- **Tier 1** (standard feature or local bugfix): concise plan, isolated worktree, L1 + focused L2 audit.
+- **Tier 2** (security, auth, architecture, new dependencies, CI/infra, large multi-module work): full 6-phase loop + `.agents/skills/antigravity-orchestration/SKILL.md`.
 
-1. **Discover** — Clarify scope, bounds, and security before coding. Skill: `.agents/skills/discover-and-spec/SKILL.md`.
-2. **Spec / ADR** — Record requirements in @docs/specs.md and @docs/prp/; log architectural choices in @docs/adr/. Skill: `.agents/skills/write-adr/SKILL.md`.
-3. **Isolate** — Never develop on `main`; use `.worktrees/<task>`. Skill: `.agents/skills/worktree-task/SKILL.md`.
-4. **Implement** — Code only after explicit plan approval; use atomic Conventional Commits; update checkboxes in @docs/task_on_hand.md.
-5. **Verify (3-Layer Gate)** —
-   - *L1:* Run OS-appropriate verify script + project tests.
-   - *L2:* Independent fresh-context audit via `.agents/agents/auditor/agent.md`. Skill: `.agents/skills/audit-and-verify/SKILL.md`.
-   - *L3:* Present evidence summary for human merge approval.
-6. **Log / Handoff** — Prune @docs/task_on_hand.md; append `<= 3`-line entry to @docs/development_log.md. Skill: `.agents/skills/session-handoff/SKILL.md`.
+## Mandatory 6-Phase Loop (Tier 1 / Tier 2)
+
+1. **Discover:** `.agents/skills/discover-and-spec/SKILL.md`.
+2. **Spec / ADR:** Update @docs/specs.md, @docs/prp/, and @docs/adr/ (`.agents/skills/write-adr/SKILL.md`).
+3. **Isolate:** Work in `.worktrees/<task>` (`.agents/skills/worktree-task/SKILL.md`), never on `main`.
+4. **Implement:** Code after plan approval; atomic Conventional Commits; update @docs/task_on_hand.md.
+5. **Verify (3-Layer Gate):** L1 script + tests -> L2 `.agents/agents/auditor/agent.md` (`.agents/skills/audit-and-verify/SKILL.md`) -> L3 human merge approval.
+6. **Handoff:** `.agents/skills/session-handoff/SKILL.md`.
 
 ## Shell Routing (Dual-OS)
-
-Detect active runtime before invoking scripts:
 
 - **Linux / WSL2 (`bash`):** `./scripts/verify.sh`, `./scripts/worktree.sh`
 - **Windows PowerShell 7+ (`pwsh`):** `pwsh -File ./scripts/verify.ps1`, `pwsh -File ./scripts/worktree.ps1`
 
-## On-Demand Pointers (`docs/`)
+## On-Demand Pointers (`docs/` & `/learn`)
 
-Load selectively on demand (never bulk-inline):
-
-- @docs/context.md — Mission, scope, non-goals, stack, threat model.
-- @docs/specs.md — Single Source of Truth (`FR-*`, `NFR-*`, `SEC-*`).
-- @docs/task_on_hand.md — Active task, worktree, blockers, checkboxes.
-- @docs/development_log.md — Append-only decision/progress log.
-- @docs/adr/ — Sequential ADRs (@docs/adr/0000-template.md).
-- @docs/prp/ — Task blueprints (@docs/prp/0000-template.md).
-
-## Continuous Learning & Hard Stops
-
-- Persist recurring corrections via `/learn` into `.agents/rules/` or `.agents/skills/`—never bloat `AGENTS.md`.
-- **Stop immediately** on missing/conflicting specs, secret or license (`GPL-3.0-or-later`) violations, destructive Git/shell ops, or unresolved L1/L2 failures.
+Load selectively: @docs/context.md | @docs/specs.md | @docs/task_on_hand.md | @docs/development_log.md | @docs/adr/ | @docs/prp/. Persist lessons via `/learn` into `.agents/rules/` or `.agents/skills/`. **Hard stop** on missing/conflicting specs, secret or `GPL-3.0-or-later` violations, destructive ops, or failed L1/L2.

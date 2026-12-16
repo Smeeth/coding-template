@@ -1,12 +1,10 @@
 ---
 trigger: model_decision
-description: Activate before commits, merges, releases, or task completion to run the 3-layer verification gate. Do not use during early brainstorming prior to implementation.
+description: Activate before commits, merges, or completion to enforce the risk-tiered 3-layer gate.
 ---
 
-# 3-Layer Verification Gate
+# Verification Gate Invariants
 
-No implementation task is complete until all three layers pass with real evidence.
-
-1. **Layer 1 — Deterministic Checks:** Run `./scripts/verify.sh` (Linux/WSL2) or `pwsh -File ./scripts/verify.ps1` (PowerShell 7+) plus project tests. Report exact commands and exit codes; never fabricate passes. Non-zero exit = immediate **Blocker**.
-2. **Layer 2 — Independent Audit:** Invoke `.agents/agents/auditor/agent.md` with fresh context on the diff against `docs/specs.md`, `docs/adr/`, `.agents/rules/security-and-secrets.md`, and `GPL-3.0-or-later` license compatibility. Resolve all **Blockers** and re-run L1+L2; resolve or document **Warnings**.
-3. **Layer 3 — Human Approval:** Present changed files, L1 evidence, L2 findings, and rollback/risk notes. Merge to `main` only after explicit human sign-off.
+- **Tier 0:** L1 `scripts/verify.*` must exit `0`.
+- **Tier 1 / Tier 2:** Mandatory L1 (`verify.*` + tests exit `0`) -> L2 fresh-context `.agents/agents/auditor/agent.md` (`0` Blockers, incl. `GPL-3.0-or-later`) -> L3 human sign-off before merge.
+- Follow procedure in `.agents/skills/audit-and-verify/SKILL.md`.

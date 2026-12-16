@@ -6,18 +6,18 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Added
 
-- Dual-forge DRY CI via `.forgejo/workflows/ci.yaml` (Codeberg/Forgejo, pinned OCI Gitleaks + Forgejo checkout) alongside `.github/workflows/ci.yaml`, both delegating to `./scripts/verify.sh`.
-- Native Windows PowerShell 7+ parity scripts (`scripts/verify.ps1`, `scripts/worktree.ps1`) matching WSL2 Ubuntu bash scripts (`scripts/verify.sh`, `scripts/worktree.sh`).
-- Canonical verbatim GNU GPLv3 `LICENSE` (`GPL-3.0-or-later`), mandatory 3-line SPDX file header policy, and Layer-2 dependency license-compatibility Blocker gate.
-- `docs/adr/0002-dual-forge-cross-os-gplv3-token-efficiency.md` and dual-remote Git push snippet in `README.md`.
+- Deterministic Antigravity `PreToolUse` lifecycle guard (`.agents/hooks.json` + `scripts/agent-guard.py`) blocking destructive shell operations and real `.env`/key file access, and prompting on direct `main`/`master` commits.
+- Dual-OS automated self-tests (`tests/test_scripts.sh`, `tests/test_scripts.ps1`) covering `worktree.*`, `verify.*`, and `agent-guard.py`.
+- On-demand skills & playbooks: `.agents/skills/antigravity-orchestration/` (incl. quota-aware `/swarm` Claude pinning protocol), `.agents/skills/bootstrap-project/`, and `.agents/skills/engineering-playbooks/` (refactoring, performance investigation, legacy modernization, and systematic debugging).
+- Immutable CI pinning (`actions/checkout@v7.0.1` SHA, MIT `ghcr.io/gitleaks/gitleaks:v8.30.1@sha256` OCI scan), `renovate.json` (incl. Forgejo URL manager), `ADR-0003`, and `ADR-0004`.
+- Dual-forge DRY CI via `.forgejo/workflows/ci.yaml` alongside `.github/workflows/ci.yaml`, native Windows PowerShell 7+ parity scripts (`scripts/verify.ps1`, `scripts/worktree.ps1`), and canonical GNU GPLv3 `LICENSE`.
 
 ### Changed
 
-- Refactored all rules, skills, auditor instructions, docs, and dotfiles into terse technical English, reducing combined `always_on` context footprint below `6,000` bytes (`<= 1,500` est. tokens) and `AGENTS.md` below `70` lines.
-- Upgraded Linux/WSL2 scripts to `bash` with `set -euo pipefail` and added dual-OS shell routing in `AGENTS.md` and skills.
-- Enforced ongoing token hygiene in `.agents/rules/documentation-sync.md` (pruned `docs/task_on_hand.md`, `<= 3`-line append-only `docs/development_log.md`).
+- Introduced 3-tier risk triage (`Tier 0` / `Tier 1` / `Tier 2`) and deduplicated `AGENTS.md` + `.agents/rules/` (`always_on` reduced below `4,000` bytes; frontmatter metadata below `3,500` bytes).
+- Upgraded `scripts/verify.*` to `.gitignore`-aware `git ls-files` discovery, single-batch Python validation, `--strict` / `--gitleaks-external` flags, automated SPDX header checks, workflow `permissions`/pin checks, and automated `NFR-001` budget enforcement.
+- Expanded `.agents/agents/auditor/agent.md` read-only tools (`read_file`, `grep_search`, `find_by_name`) and removed `**/.worktrees` from VS Code `files.exclude` so active worktrees stay visible in Explorer.
 
 ### Security
 
-- Added canonical `LICENSE` integrity verification, non-comment `:latest` detection, and working-tree secret/conflict checks to both `scripts/verify.sh` and `scripts/verify.ps1`.
-- Enforced explicit Blocker rejection of proprietary, SSPL, and `GPL-2.0-only` conflicts across rules, skills, and the read-only auditor.
+- Closed path-string script injection in `verify.ps1` and `verify.sh`, hardened `branch_name`/`base_ref` validation (`git check-ref-format --branch`, leading `-` block) in `worktree.*`, caught subdirectory `.env` files, removed `^docs/adr/` from `.gitleaks.toml` allowlist, pinned `.pre-commit-config.yaml` by commit SHA, and switched `LICENSE` verification to exact SHA-256.

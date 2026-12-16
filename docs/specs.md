@@ -9,33 +9,36 @@
 
 - **Status:** `Accepted`
 - **Acceptance Criteria:**
-  - `.gitignore` blocks `.env`, `.env.*` (except `.env.example`), and key/cert files.
-  - `.gitleaks.toml`, `.github/workflows/ci.yaml`, `.forgejo/workflows/ci.yaml`, and `scripts/verify.*` block tracked secret files and scan for leaks.
-  - `.env.example` contains only `CHANGE_ME_*` placeholders.
+  - `.gitignore` blocks `.env`, `.env.*` (except `.env.example`), and key/cert files across root and subdirectories.
+  - `.gitleaks.toml` allowlists only `.env.example`, `.gitleaks.toml`, and documented placeholder regexes (no broad `docs/adr/` path exemption).
+  - `.github/workflows/ci.yaml`, `.forgejo/workflows/ci.yaml`, and `scripts/verify.*` block tracked root/subdirectory secret files and scan for leaks; `.env.example` contains only `CHANGE_ME_*` placeholders.
 
-### SEC-002: Least-Privilege, Input Validation & Deterministic Pinning
+### SEC-002: Least-Privilege, Input Validation, Hooks & Deterministic Pinning
 
 - **Status:** `Accepted`
 - **Acceptance Criteria:**
-  - Both CI workflows set `permissions: contents: read`, pin runners explicitly, pin actions by immutable commit SHA and container images by version + `@sha256` digest (zero `:latest` / `-latest` / floating `@main`), and include `renovate.json` for automated dual-forge pin updates.
-  - `scripts/worktree.sh` and `scripts/worktree.ps1` reject path traversal (`..`, `/`, `\`) and invalid task names.
+  - Both CI workflows set `permissions: contents: read`, pin runners explicitly, pin actions and `.pre-commit-config.yaml` hooks by immutable 40-char commit SHA and OCI images by version + `@sha256` digest, and include `renovate.json`.
+  - `scripts/worktree.sh` and `scripts/worktree.ps1` reject path traversal (`..`, `/`, `\`), invalid task names, leading `-` in `branch_name`/`base_ref`, and invalid `git check-ref-format --branch` names.
+  - `scripts/verify.sh` and `scripts/verify.ps1` pass file paths safely without script-string interpolation and enforce workflow `permissions` + SHA/digest pins.
+  - `.agents/hooks.json` + `scripts/agent-guard.py` deterministically deny destructive commands and direct `.env`/private-key file tool access, prompt (`force_ask`) on direct commits to `main`/`master`, and fail closed on invalid payloads.
 
 ### SEC-003: Mandatory `GPL-3.0-or-later` License & Compatibility Gate
 
 - **Status:** `Accepted`
 - **Acceptance Criteria:**
-  - Root `LICENSE` contains the verbatim canonical GNU GPLv3 text (`674` lines, `35,149` bytes LF, zero truncation).
-  - Source/script files start with the 3-line header (relative path, purpose, `SPDX-License-Identifier: GPL-3.0-or-later`).
+  - Root `LICENSE` matches the canonical GNU GPLv3 SHA-256 (`3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`), verified by `scripts/verify.*`.
+  - Source/script files under `scripts/` and `tests/` start with the 3-line header (relative path, purpose, `SPDX-License-Identifier: GPL-3.0-or-later`), verified automatically by `scripts/verify.*`.
   - `.agents/rules/security-and-secrets.md`, `audit-and-verify`, and `auditor` flag proprietary, SSPL, and `GPL-2.0-only` conflicts as **Blockers**.
 
 ## 2. Functional Requirements (`FR`)
 
-### FR-001: Dual-OS Scripts & Dual-Forge DRY CI
+### FR-001: Dual-OS Scripts, Self-Tests & Dual-Forge DRY CI
 
 - **Status:** `Accepted`
 - **Acceptance Criteria:**
-  - Feature parity across WSL2 Ubuntu (`scripts/verify.sh`, `scripts/worktree.sh` with `bash` + `set -euo pipefail`) and Windows PowerShell 7+ (`scripts/verify.ps1`, `scripts/worktree.ps1` with `#Requires -Version 7.0`, `Set-StrictMode -Version Latest`, `[CmdletBinding()]`).
-  - `.github/workflows/ci.yaml` and `.forgejo/workflows/ci.yaml` delegate verification to `./scripts/verify.sh` with zero GitHub-only actions on Forgejo.
+  - Feature parity across WSL2 Ubuntu (`scripts/verify.sh`, `scripts/worktree.sh`) and Windows PowerShell 7+ (`scripts/verify.ps1`, `scripts/worktree.ps1`), including `.gitignore`-aware file discovery, `--strict`/`-Strict`, and `--gitleaks-external`/`-GitleaksExternal`.
+  - Automated dual-OS self-tests (`tests/test_scripts.sh`, `tests/test_scripts.ps1`) cover worktree validation, verify failure/injection/gitignore cases, and `agent-guard.py` hook decisions.
+  - `.github/workflows/ci.yaml` and `.forgejo/workflows/ci.yaml` delegate verification to `./scripts/verify.sh` and `./tests/test_scripts.sh` with zero GitHub-only actions on Forgejo.
 
 ### FR-002: `<First Project Feature — Populate After Fork via discover-and-spec>`
 
@@ -49,12 +52,20 @@
 - **Status:** `Accepted`
 - **Acceptance Criteria:**
   - `AGENTS.md`: no YAML frontmatter, `<= 70` lines, `@path` pointers only.
-  - Combined `AGENTS.md` + all `always_on` rules `<= 6,000` bytes (`<= 1,500` est. tokens via `ceil(bytes / 4)`).
-  - Every `.agents/skills/*/SKILL.md` `<= 100` lines; verbose references live in `references/`.
-  - `docs/task_on_hand.md` stays pruned; `docs/development_log.md` stays append-only with `<= 3` lines per entry.
+  - Combined `AGENTS.md` + all `always_on` rules `<= 6,000` bytes (target `<= 4,500` bytes).
+  - Combined YAML frontmatter metadata across conditional rules, skills, and agents `<= 4,500` bytes.
+  - Every `.agents/skills/*/SKILL.md` `<= 100` lines; `docs/task_on_hand.md` stays pruned; `docs/development_log.md` stays append-only with `<= 3` lines per entry.
+  - `scripts/verify.*` enforces `AGENTS.md`, `always_on`, frontmatter metadata, and `SKILL.md` limits automatically.
 
 ### NFR-002: Cross-OS Git Hygiene
 
 - **Status:** `Accepted`
 - **Acceptance Criteria:**
-  - `.gitattributes` and `.editorconfig` enforce UTF-8, LF default, LF for `*.sh`, CRLF for `*.ps1`, and binary markers.
+  - `.gitattributes` and `.editorconfig` enforce UTF-8, LF default, LF for `*.sh`/`*.py`, CRLF for `*.ps1`, and binary markers.
+
+### NFR-003: Risk-Tiered Workflow & Antigravity Multi-Agent Orchestration
+
+- **Status:** `Accepted`
+- **Acceptance Criteria:**
+  - `AGENTS.md`, `.agents/rules/`, and `audit-and-verify` classify changes into `Tier 0` (L1 only), `Tier 1` (worktree + L1 + L2), and `Tier 2` (full loop + orchestration).
+  - `.agents/skills/antigravity-orchestration/` guides mode selection (`/swarm`, `/boost`, `/teamwork`, `/grill-me`, `/goal`, `run_workflow`) and quota-aware `/swarm` Claude pinning (Cross-Model L2 Auditor, Architecture Challenger) with lossless `swarm(action="model")` fallback.

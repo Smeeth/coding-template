@@ -55,4 +55,8 @@ jobs:
       # --- Optional project toolchain setup (pin immutable SHA/version; never :latest) ---
 
       - name: Run Layer-1 verification script
-        run: bash ./scripts/verify.sh
+        # Pass --strict when python3-yaml and shellcheck are preinstalled on the runner.
+        run: bash ./scripts/verify.sh --gitleaks-external
+
+      - name: Run script and hook self-tests
+        run: bash ./tests/test_scripts.sh

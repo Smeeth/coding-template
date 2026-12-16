@@ -53,4 +53,7 @@ jobs:
       #   uses: <official-setup-action>@<40-char-sha> # vX.Y.Z
 
       - name: Run Layer-1 verification script
-        run: bash ./scripts/verify.sh
+        run: bash ./scripts/verify.sh --strict --gitleaks-external
+
+      - name: Run script and hook self-tests
+        run: bash ./tests/test_scripts.sh

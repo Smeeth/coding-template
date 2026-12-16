@@ -35,6 +35,8 @@ Usage:
 
 Rules:
   - <task-name> must match ^[a-z0-9][a-z0-9._-]{0,63}$ (no '..', '/', or '\').
+  - [branch-name] must be a valid Git branch name and must not start with '-'.
+  - [base-ref] must not start with '-' and must resolve to an existing commit.
   - Worktrees live under .worktrees/<task-name>.
   - Defaults: branch=task/<task-name>, base-ref=HEAD.
 '@
@@ -49,7 +51,8 @@ function Get-RepoPath {
   if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Stop-WithError 'git is not installed or not in PATH.'
   }
-  $root = & git rev-parse --show-toplevel 2>$null
+  $parentDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+  $root = & git -C $parentDir rev-parse --show-toplevel 2>$null
   if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($root)) {
     Stop-WithError 'Not inside a Git repository.'
   }
@@ -72,6 +75,35 @@ function Test-TaskName([string]$Name) {
   }
 }
 
+function Test-BranchName([string]$Branch) {
+  if ([string]::IsNullOrWhiteSpace($Branch)) {
+    Stop-WithError 'Branch name must not be empty.'
+  }
+  if ($Branch.StartsWith('-')) {
+    Stop-WithError "Invalid branch name '$Branch': must not start with '-'."
+  }
+  if ($Branch.Contains('..') -or $Branch -match '\s') {
+    Stop-WithError "Invalid branch name '$Branch': '..' and whitespace are forbidden."
+  }
+  & git check-ref-format --branch $Branch 2>$null | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    Stop-WithError "Invalid Git branch name '$Branch'."
+  }
+}
+
+function Test-BaseRef([string]$Ref, [string]$RepoRoot) {
+  if ([string]::IsNullOrWhiteSpace($Ref)) {
+    Stop-WithError 'Base ref must not be empty.'
+  }
+  if ($Ref.StartsWith('-') -or $Ref -match '\s') {
+    Stop-WithError "Invalid base ref '$Ref': leading '-' and whitespace are forbidden."
+  }
+  & git -C $RepoRoot rev-parse --verify --end-of-options "${Ref}^{commit}" 2>$null | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    Stop-WithError "Base ref '$Ref' does not resolve to a commit."
+  }
+}
+
 if ($Command -eq 'help') {
   Show-Usage
   exit 0
@@ -83,21 +115,21 @@ switch ($Command) {
   { $_ -in 'create', 'add' } {
     Test-TaskName $TaskName
     $branch = if ([string]::IsNullOrWhiteSpace($BranchName)) { "task/$TaskName" } else { $BranchName }
-    $targetDir = Join-Path $paths.Base $TaskName
+    Test-BranchName $branch
+    Test-BaseRef $BaseRef $paths.Root
 
-    & git rev-parse --verify $BaseRef 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { Stop-WithError "Base ref '$BaseRef' does not exist." }
+    $targetDir = Join-Path $paths.Base $TaskName
     if (Test-Path $targetDir) { Stop-WithError "Target path already exists: $targetDir" }
 
     if (-not (Test-Path $paths.Base)) {
       New-Item -ItemType Directory -Path $paths.Base | Out-Null
     }
 
-    & git show-ref --verify --quiet "refs/heads/$branch"
+    & git -C $paths.Root show-ref --verify --quiet "refs/heads/$branch"
     if ($LASTEXITCODE -eq 0) {
-      & git worktree add $targetDir $branch
+      & git -C $paths.Root worktree add -- $targetDir $branch
     } else {
-      & git worktree add -b $branch $targetDir $BaseRef
+      & git -C $paths.Root worktree add -b $branch -- $targetDir $BaseRef
     }
     if ($LASTEXITCODE -ne 0) { Stop-WithError 'git worktree add failed.' }
 
@@ -105,7 +137,7 @@ switch ($Command) {
   }
 
   { $_ -in 'list', 'ls' } {
-    & git worktree list
+    & git -C $paths.Root worktree list
     if ($LASTEXITCODE -ne 0) { Stop-WithError 'git worktree list failed.' }
   }
 
@@ -128,13 +160,13 @@ switch ($Command) {
     }
 
     if ($Force) {
-      & git worktree remove --force $targetDir
+      & git -C $paths.Root worktree remove --force -- $targetDir
     } else {
-      & git worktree remove $targetDir
+      & git -C $paths.Root worktree remove -- $targetDir
     }
     if ($LASTEXITCODE -ne 0) { Stop-WithError 'git worktree remove failed.' }
 
-    & git worktree prune
+    & git -C $paths.Root worktree prune
     Write-Output "[OK] Worktree removed and pruned: $targetDir"
   }
 }

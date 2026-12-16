@@ -1,20 +1,51 @@
 #!/usr/bin/env bash
 # scripts/verify.sh
-# Run Layer-1 verification checks (secrets, syntax, license, project hooks).
+# Run Layer-1 verification checks (secrets, syntax, pinning, license, SPDX, NFR-001).
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 set -euo pipefail
 
-# Resolve repository root regardless of caller CWD
-if REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"; then
+# Resolve repository root from script location (supports running from outside or inside worktrees)
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PARENT_DIR="$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd)"
+if REPO_ROOT="$(git -C "$PARENT_DIR" rev-parse --show-toplevel 2>/dev/null)"; then
   cd "$REPO_ROOT"
 else
-  SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-  REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd)"
+  REPO_ROOT="$PARENT_DIR"
   cd "$REPO_ROOT"
 fi
 
+STRICT=0
+GITLEAKS_EXTERNAL=0
 FAILURES=0
+
+[[ "${VERIFY_STRICT:-0}" == "1" ]] && STRICT=1
+[[ "${VERIFY_GITLEAKS_EXTERNAL:-0}" == "1" ]] && GITLEAKS_EXTERNAL=1
+
+usage() {
+  cat <<'EOF'
+Usage: ./scripts/verify.sh [--strict] [--gitleaks-external] [--help]
+
+Options:
+  --strict             Fail when optional scanners/parsers (gitleaks, shellcheck, PyYAML, tomllib) are missing.
+  --gitleaks-external  Skip local gitleaks run when CI runs an external Gitleaks step.
+  --help               Show this help message.
+EOF
+}
+
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    --strict) STRICT=1 ;;
+    --gitleaks-external) GITLEAKS_EXTERNAL=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *)
+      printf '[FAIL] Unknown option: %s\n' "$1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+  shift
+done
 
 log_info() { printf '[INFO] %s\n' "$1"; }
 log_pass() { printf '[PASS] %s\n' "$1"; }
@@ -35,7 +66,49 @@ find_python() {
   return 1
 }
 
-# 1. Forbidden tracked secret files
+declare -a WORKING_FILES=()
+declare -a TEXT_FILES=()
+
+is_binary_ext() {
+  local lower="${1,,}"
+  case "$lower" in
+    *.png|*.jpg|*.jpeg|*.gif|*.webp|*.ico|*.pdf|*.zip|*.tar|*.gz|*.tgz|*.7z|*.woff|*.woff2|*.ttf|*.otf|*.exe|*.dll|*.so|*.dylib)
+      return 0 ;;
+    *)
+      return 1 ;;
+  esac
+}
+
+collect_working_files() {
+  WORKING_FILES=()
+  TEXT_FILES=()
+  local path
+
+  if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    while IFS= read -r -d '' path; do
+      [[ "$path" == .worktrees/* || "$path" == .git/* ]] && continue
+      [[ -f "$path" ]] || continue
+      WORKING_FILES+=("$path")
+      if ! is_binary_ext "$path"; then
+        TEXT_FILES+=("$path")
+      fi
+    done < <(git ls-files -z -co --exclude-standard)
+  else
+    while IFS= read -r -d '' path; do
+      path="${path#./}"
+      [[ -f "$path" ]] || continue
+      WORKING_FILES+=("$path")
+      if ! is_binary_ext "$path"; then
+        TEXT_FILES+=("$path")
+      fi
+    done < <(
+      find . -type d \( -name .git -o -name .worktrees -o -name node_modules -o -name .venv -o -name venv -o -name target -o -name dist -o -name build -o -name __pycache__ -o -name .cache \) -prune \
+        -o -type f -print0
+    )
+  fi
+}
+
+# 1. Forbidden tracked secret files (root and subdirectories)
 check_tracked_secrets() {
   if ! command -v git >/dev/null 2>&1 || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     log_warn "Git unavailable — skipped tracked secret-file check."
@@ -44,8 +117,8 @@ check_tracked_secrets() {
 
   local forbidden
   forbidden="$(git ls-files | awk '
-    /^\.env$/ ||
-    (/^\.env\./ && $0 != ".env.example") ||
+    /(^|\/)\.env$/ ||
+    (/(^|\/)\.env\./ && $0 !~ /(^|\/)\.env\.example$/) ||
     /\.(pem|key|p12|pfx|jks|keystore)$/ ||
     /(^|\/)(id_rsa|id_ed25519)$/ { print }
   ')"
@@ -58,18 +131,21 @@ check_tracked_secrets() {
   fi
 }
 
-# 2. Merge-conflict markers across working tree on disk
+# 2. Merge-conflict markers across non-binary working files
 check_merge_markers() {
   local marker_pattern='^(<<<<<<< |=======$|>>>>>>> )'
-  local hits=''
+  local -a scan_files=()
+  local f hits=''
 
-  if command -v grep >/dev/null 2>&1; then
-    hits="$(grep -rnIE \
-      --exclude-dir=.git \
-      --exclude-dir=.worktrees \
-      --exclude='verify.sh' \
-      --exclude='verify.ps1' \
-      "$marker_pattern" . 2>/dev/null || true)"
+  for f in "${TEXT_FILES[@]+"${TEXT_FILES[@]}"}"; do
+    case "$f" in
+      scripts/verify.sh|scripts/verify.ps1|tests/test_scripts.sh|tests/test_scripts.ps1) continue ;;
+    esac
+    scan_files+=("$f")
+  done
+
+  if [[ "${#scan_files[@]}" -gt 0 ]] && command -v grep >/dev/null 2>&1; then
+    hits="$(printf '%s\0' "${scan_files[@]}" | xargs -0 grep -nIE "$marker_pattern" -- 2>/dev/null || true)"
   fi
 
   if [[ -n "$hits" ]]; then
@@ -80,61 +156,103 @@ check_merge_markers() {
   fi
 }
 
-# 3. Secret scanning (Gitleaks if available + private-key header fallback)
+# 3. Secret scanning (Gitleaks or strict fail / fallback regex scan)
 check_secret_scan() {
+  if [[ "$GITLEAKS_EXTERNAL" -eq 1 ]]; then
+    log_pass "Gitleaks handled externally (CI secret-scan job)."
+    return 0
+  fi
+
   if command -v gitleaks >/dev/null 2>&1; then
     if gitleaks detect --source . --config .gitleaks.toml --no-git --redact >/dev/null 2>&1; then
       log_pass "Gitleaks secret scan passed."
     else
       log_fail "Gitleaks detected potential secrets. Inspect with: gitleaks detect --source . --config .gitleaks.toml --no-git --redact"
     fi
+    return 0
+  fi
+
+  if [[ "$STRICT" -eq 1 ]]; then
+    log_fail "gitleaks is required in --strict mode (install gitleaks or pass --gitleaks-external)."
+    return 0
+  fi
+
+  log_warn "gitleaks not installed — running fallback secret-pattern scan."
+  local secret_pattern='-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}'
+  local -a scan_files=()
+  local f hits=''
+
+  for f in "${TEXT_FILES[@]+"${TEXT_FILES[@]}"}"; do
+    case "$f" in
+      scripts/verify.sh|scripts/verify.ps1|tests/test_scripts.sh|tests/test_scripts.ps1|.gitleaks.toml) continue ;;
+    esac
+    scan_files+=("$f")
+  done
+
+  if [[ "${#scan_files[@]}" -gt 0 ]] && command -v grep >/dev/null 2>&1; then
+    hits="$(printf '%s\0' "${scan_files[@]}" | xargs -0 grep -nIE "$secret_pattern" -- 2>/dev/null || true)"
+  fi
+
+  if [[ -n "$hits" ]]; then
+    log_fail "Potential secret or private-key pattern detected:"
+    printf '%s\n' "$hits" >&2
   else
-    log_warn "gitleaks not installed — running private-key header fallback scan."
-    local key_pattern='-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----'
-    local hits=''
-    hits="$(grep -rnIE \
-      --exclude-dir=.git \
-      --exclude-dir=.worktrees \
-      --exclude='verify.sh' \
-      --exclude='verify.ps1' \
-      --exclude='.gitleaks.toml' \
-      "$key_pattern" . 2>/dev/null || true)"
-    if [[ -n "$hits" ]]; then
-      log_fail "Potential private-key header detected:"
-      printf '%s\n' "$hits" >&2
-    else
-      log_pass "Fallback private-key header check passed."
-    fi
+    log_pass "Fallback secret-pattern check passed."
   fi
 }
 
-# 4. Script syntax checks (bash + optional shellcheck + optional pwsh AST)
+# 4. Script syntax checks (bash + shellcheck + optional pwsh AST + Python compile)
 check_scripts() {
   local err=0
-  local f
+  local missing_shellcheck=0
+  local f py_bin=''
+  py_bin="$(find_python || true)"
 
-  for f in scripts/*.sh; do
-    [[ -f "$f" ]] || continue
-    if ! bash -n "$f" 2>/dev/null; then
-      log_fail "Bash syntax error in $f"
-      err=1
-    fi
-    if command -v shellcheck >/dev/null 2>&1; then
-      if ! shellcheck -s bash "$f" >/dev/null 2>&1; then
-        log_fail "shellcheck reported issues in $f"
-        err=1
-      fi
-    fi
+  for f in "${WORKING_FILES[@]+"${WORKING_FILES[@]}"}"; do
+    case "$f" in
+      scripts/*.sh|tests/*.sh)
+        if ! bash -n "$f" 2>/dev/null; then
+          log_fail "Bash syntax error in $f"
+          err=1
+        fi
+        if command -v shellcheck >/dev/null 2>&1; then
+          if ! shellcheck -s bash "$f" >/dev/null 2>&1; then
+            log_fail "shellcheck reported issues in $f"
+            err=1
+          fi
+        else
+          missing_shellcheck=1
+        fi
+        ;;
+      scripts/*.ps1|tests/*.ps1)
+        if command -v pwsh >/dev/null 2>&1; then
+          if ! PS_TARGET_FILE="$f" pwsh -NoProfile -NonInteractive -Command '$p = $env:PS_TARGET_FILE; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $p).Path, [ref]$null, [ref]$e); if ($e.Count -gt 0) { $e | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }' >/dev/null 2>&1; then
+            log_fail "PowerShell syntax error in $f"
+            err=1
+          fi
+        fi
+        ;;
+      scripts/*.py|tests/*.py)
+        if [[ -n "$py_bin" ]]; then
+          if ! "$py_bin" -c 'import pathlib, sys; compile(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"), sys.argv[1], "exec")' "$f" 2>/dev/null; then
+            log_fail "Python syntax error in $f"
+            err=1
+          fi
+        elif [[ "$STRICT" -eq 1 ]]; then
+          log_fail "Python required in --strict mode to syntax-check $f"
+          err=1
+        fi
+        ;;
+    esac
   done
 
-  if command -v pwsh >/dev/null 2>&1; then
-    for f in scripts/*.ps1; do
-      [[ -f "$f" ]] || continue
-      if ! pwsh -NoProfile -NonInteractive -Command "\$e = \$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path '$f'), [ref]\$null, [ref]\$e); if (\$e.Count -gt 0) { \$e | ForEach-Object { [Console]::Error.WriteLine(\$_.Message) }; exit 1 }" >/dev/null 2>&1; then
-        log_fail "PowerShell syntax error in $f"
-        err=1
-      fi
-    done
+  if [[ "$missing_shellcheck" -eq 1 ]]; then
+    if [[ "$STRICT" -eq 1 ]]; then
+      log_fail "shellcheck is required in --strict mode."
+      err=1
+    else
+      log_warn "shellcheck not installed — skipped static shell lint."
+    fi
   fi
 
   if [[ "$err" -eq 0 ]]; then
@@ -142,109 +260,270 @@ check_scripts() {
   fi
 }
 
-# 5. Config syntax & deterministic pinning check (JSON / TOML / YAML)
-check_config_syntax() {
+# 5, 7, 8. Batch config syntax/pinning, SPDX 3-line headers, and NFR-001 token budgets
+check_configs_spdx_and_budgets() {
   local py_bin
-  if py_bin="$(find_python)"; then
-    if "$py_bin" - <<'PYEOF'
+  if ! py_bin="$(find_python)"; then
+    if [[ "$STRICT" -eq 1 ]]; then
+      log_fail "Python 3 is required in --strict mode for config, SPDX, and NFR-001 checks."
+    else
+      log_warn "Python 3 not installed — skipped batch config, SPDX, and NFR-001 checks."
+    fi
+    return 0
+  fi
+
+  local py_script
+  py_script=$(cat <<'PYEOF'
 import json
+import math
 import pathlib
+import re
 import sys
 
-root = pathlib.Path(".")
-errors = []
+strict = sys.argv[1] == "1"
+raw_stdin = sys.stdin.buffer.read()
+if raw_stdin.lstrip().startswith(b"["):
+    paths = [p.replace("\\", "/") for p in json.loads(raw_stdin.decode("utf-8"))]
+else:
+    paths = [p.decode("utf-8").replace("\\", "/") for p in raw_stdin.split(b"\0") if p]
 
-for path in sorted(root.rglob("*")):
-    if not path.is_file():
+errors = []
+warnings = []
+infos = []
+
+has_tomllib = False
+try:
+    import tomllib
+    has_tomllib = True
+except ModuleNotFoundError:
+    pass
+
+has_yaml = False
+try:
+    import yaml
+    has_yaml = True
+except ModuleNotFoundError:
+    pass
+
+need_toml = any(p.lower().endswith(".toml") for p in paths)
+need_yaml = any(p.lower().endswith((".yaml", ".yml")) for p in paths)
+if need_toml and not has_tomllib:
+    msg = "tomllib unavailable — TOML validation skipped"
+    (errors if strict else warnings).append(msg)
+if need_yaml and not has_yaml:
+    msg = "PyYAML not installed — YAML semantic parsing skipped"
+    (errors if strict else warnings).append(msg)
+
+sha40_re = re.compile(r"^[a-f0-9]{40}$")
+sha256_re = re.compile(r"@sha256:[a-f0-9]{64}$")
+uses_sha40_re = re.compile(r"@[a-f0-9]{40}$")
+uses_line_re = re.compile(r"^\s*(?:-\s*)?uses\s*:\s*(.+)$")
+rev_line_re = re.compile(r"^\s*rev\s*:\s*(.+)$")
+user_root_re = re.compile(r"^\s*USER\s+root(?:\s|:|$)", re.IGNORECASE)
+user_any_re = re.compile(r"^\s*USER\s+\S+", re.IGNORECASE)
+
+for rel in sorted(paths):
+    p = pathlib.Path(rel)
+    if not p.is_file():
         continue
-    parts = set(path.parts)
-    if ".git" in parts or ".worktrees" in parts:
+    suffix = p.suffix.lower()
+    name = p.name
+
+    try:
+        text = p.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
         continue
-    suffix = path.suffix.lower()
+
     if suffix == ".json":
         try:
-            json.loads(path.read_text(encoding="utf-8"))
+            json.loads(text)
         except Exception as exc:
-            errors.append(f"JSON error in {path}: {exc}")
-    elif suffix == ".toml":
+            errors.append(f"JSON error in {rel}: {exc}")
+    elif suffix == ".toml" and has_tomllib:
         try:
-            import tomllib
-            tomllib.loads(path.read_text(encoding="utf-8"))
-        except ModuleNotFoundError:
-            pass
+            tomllib.loads(text)
         except Exception as exc:
-            errors.append(f"TOML error in {path}: {exc}")
+            errors.append(f"TOML error in {rel}: {exc}")
     elif suffix in (".yaml", ".yml"):
-        text = path.read_text(encoding="utf-8")
         if "\t" in text:
-            errors.append(f"Tab indentation in YAML {path}")
-        try:
-            import yaml
-            yaml.safe_load(text)
-        except ModuleNotFoundError:
-            pass
-        except Exception as exc:
-            errors.append(f"YAML error in {path}: {exc}")
+            errors.append(f"Tab indentation in YAML: {rel}")
+        if has_yaml:
+            try:
+                yaml.safe_load(text)
+            except Exception as exc:
+                errors.append(f"YAML error in {rel}: {exc}")
 
-    if suffix in (".yaml", ".yml", ".json", ".toml") or path.name.startswith(("Dockerfile", "Containerfile")):
-        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            stripped = line.strip()
-            if stripped and not stripped.startswith("#") and (":latest" in stripped or "-latest" in stripped):
-                errors.append(f"Unpinned latest tag in {path}:{lineno}: {stripped}")
+    if suffix in (".yaml", ".yml", ".toml") or name.startswith(("Dockerfile", "Containerfile")):
+        for lineno, line in enumerate(text.splitlines(), 1):
+            code = line.split("#", 1)[0].strip()
+            if code and (":latest" in code or "-latest" in code):
+                errors.append(f"Unpinned latest tag in {rel}:{lineno}: {code}")
 
-if errors:
-    for err in errors:
-        print(err, file=sys.stderr)
-    sys.exit(1)
+    if rel.startswith((".github/workflows/", ".forgejo/workflows/")) and suffix in (".yaml", ".yml"):
+        non_comment = [ln.split("#", 1)[0] for ln in text.splitlines() if ln.split("#", 1)[0].strip()]
+        joined = "\n".join(non_comment)
+        if not re.search(r"(?m)^\s*permissions\s*:", joined) or not re.search(r"(?m)^\s*contents\s*:\s*read\b", joined):
+            errors.append(f"Workflow missing minimal 'permissions: contents: read' in {rel}")
+        if re.search(r"write-all", joined):
+            errors.append(f"Workflow uses forbidden 'write-all' permission in {rel}")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            code = line.split("#", 1)[0].strip()
+            m = uses_line_re.match(code)
+            if not m:
+                continue
+            ref = m.group(1).strip().strip("\"'")
+            if ref.startswith("docker://"):
+                if not sha256_re.search(ref):
+                    errors.append(f"Unpinned container ref in {rel}:{lineno}: {ref}")
+            elif not uses_sha40_re.search(ref):
+                errors.append(f"Unpinned action ref (require 40-char SHA) in {rel}:{lineno}: {ref}")
+
+    if rel == ".pre-commit-config.yaml":
+        for lineno, line in enumerate(text.splitlines(), 1):
+            code = line.split("#", 1)[0].strip()
+            m = rev_line_re.match(code)
+            if not m:
+                continue
+            rev = m.group(1).strip().strip("\"'")
+            if not sha40_re.match(rev):
+                errors.append(f"Unpinned pre-commit rev (require 40-char SHA) in {rel}:{lineno}: {rev}")
+
+    if name.startswith(("Dockerfile", "Containerfile")):
+        has_user = False
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if user_root_re.match(line):
+                errors.append(f"Container runs as root in {rel}:{lineno}")
+            if user_any_re.match(line) and not user_root_re.match(line):
+                has_user = True
+        if not has_user:
+            errors.append(f"Container missing non-root USER directive in {rel}")
+
+    if rel.startswith(("scripts/", "tests/")) and suffix in (".sh", ".ps1", ".py"):
+        lines = text.splitlines()
+        idx = 0
+        if lines and (lines[0].startswith("#!") or lines[0].startswith("#Requires ")):
+            idx = 1
+        if len(lines) < idx + 3:
+            errors.append(f"Missing 3-line SPDX header in {rel}")
+        else:
+            h1, h2, h3 = lines[idx], lines[idx + 1], lines[idx + 2]
+            if h1 != f"# {rel}":
+                errors.append(f"SPDX header line 1 mismatch in {rel}: got {h1!r}, expected {f'# {rel}'!r}")
+            if not h2.startswith("# ") or len(h2.strip()) <= 2:
+                errors.append(f"SPDX header line 2 (purpose) missing in {rel}")
+            if h3 != "# SPDX-License-Identifier: GPL-3.0-or-later":
+                errors.append(f"SPDX header line 3 mismatch in {rel}: got {h3!r}")
+
+# NFR-001 checks
+agents_md = pathlib.Path("AGENTS.md")
+if not agents_md.is_file():
+    errors.append("AGENTS.md is missing.")
+else:
+    atext = agents_md.read_text(encoding="utf-8")
+    alines = atext.splitlines()
+    if alines and alines[0].strip() == "---":
+        errors.append("AGENTS.md must not have YAML frontmatter.")
+    if len(alines) > 70:
+        errors.append(f"AGENTS.md exceeds 70 lines ({len(alines)} lines).")
+
+    always_bytes = agents_md.stat().st_size
+    meta_bytes = 0
+
+    def split_fm(md_text):
+        m = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", md_text, re.DOTALL)
+        return m.group(1) if m else None
+
+    for rfile in sorted(pathlib.Path(".agents/rules").glob("*.md")) if pathlib.Path(".agents/rules").is_dir() else []:
+        rtext = rfile.read_text(encoding="utf-8")
+        fm = split_fm(rtext)
+        if fm and re.search(r"(?m)^trigger\s*:\s*always_on\s*$", fm):
+            always_bytes += rfile.stat().st_size
+        elif fm:
+            meta_bytes += len(fm.encode("utf-8"))
+
+    for sfile in sorted(pathlib.Path(".agents/skills").glob("*/SKILL.md")) if pathlib.Path(".agents/skills").is_dir() else []:
+        stext = sfile.read_text(encoding="utf-8")
+        slines = stext.splitlines()
+        if len(slines) > 100:
+            errors.append(f"{sfile.as_posix()} exceeds 100 lines ({len(slines)} lines).")
+        fm = split_fm(stext)
+        if fm:
+            meta_bytes += len(fm.encode("utf-8"))
+
+    for afile in sorted(pathlib.Path(".agents/agents").glob("**/agent.md")) if pathlib.Path(".agents/agents").is_dir() else []:
+        fm = split_fm(afile.read_text(encoding="utf-8"))
+        if fm:
+            meta_bytes += len(fm.encode("utf-8"))
+
+    always_tok = math.ceil(always_bytes / 4)
+    meta_tok = math.ceil(meta_bytes / 4)
+    infos.append(f"NFR-001 budgets: always_on={always_bytes} B (~{always_tok} tok, limit 6000 B); metadata={meta_bytes} B (~{meta_tok} tok, limit 4500 B); AGENTS.md={len(alines)} L.")
+    if always_bytes > 6000:
+        errors.append(f"always_on footprint exceeds 6000 B ({always_bytes} B).")
+    if meta_bytes > 4500:
+        errors.append(f"Frontmatter metadata exceeds 4500 B ({meta_bytes} B).")
+
+for w in warnings:
+    print(f"WARN:{w}")
+for i in infos:
+    print(f"INFO:{i}")
+for e in errors:
+    print(f"ERR:{e}", file=sys.stderr)
+
+sys.exit(1 if errors else 0)
 PYEOF
-    then
-      log_pass "Config syntax and version-pin checks passed."
-    else
-      log_fail "Config syntax or version-pin check failed."
-    fi
-  elif command -v jq >/dev/null 2>&1; then
-    local jerr=0
-    local jf
-    for jf in .vscode/*.json; do
-      [[ -f "$jf" ]] || continue
-      if ! jq empty "$jf" >/dev/null 2>&1; then
-        log_fail "JSON syntax error in $jf"
-        jerr=1
-      fi
-    done
-    if [[ "$jerr" -eq 0 ]]; then
-      log_pass "JSON syntax checks via jq passed."
-    fi
+)
+
+  local out status=0
+  if [[ "${#WORKING_FILES[@]}" -gt 0 ]]; then
+    out="$(printf '%s\0' "${WORKING_FILES[@]}" | "$py_bin" -c "$py_script" "$STRICT")" || status=$?
   else
-    log_warn "Neither python3/python nor jq installed — skipped config syntax check."
+    out="$(printf '' | "$py_bin" -c "$py_script" "$STRICT")" || status=$?
+  fi
+
+  while IFS= read -r line; do
+    case "$line" in
+      WARN:*) log_warn "${line#WARN:}" ;;
+      INFO:*) log_info "${line#INFO:}" ;;
+    esac
+  done <<< "$out"
+
+  if [[ "$status" -eq 0 ]]; then
+    log_pass "Config syntax, pinning, SPDX headers, and NFR-001 checks passed."
+  else
+    log_fail "Config syntax, pinning, SPDX header, or NFR-001 check failed."
   fi
 }
 
-# 6. Canonical GPLv3 LICENSE verification
+# 6. Canonical GPLv3 LICENSE SHA-256 verification
 check_license() {
+  local expected_sha="3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
   if [[ ! -f "LICENSE" ]]; then
     log_fail "LICENSE file missing."
     return 0
   fi
 
-  local line_count byte_count
-  line_count="$(wc -l < LICENSE | tr -d '[:space:]')"
-  byte_count="$(wc -c < LICENSE | tr -d '[:space:]')"
-
-  if [[ "$line_count" -ne 674 ]] || [[ "$byte_count" -lt 35000 ]]; then
-    log_fail "LICENSE integrity check failed (lines=$line_count expected 674, bytes=$byte_count expected >=35000)."
+  local actual_sha=""
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual_sha="$(sha256sum LICENSE | awk '{print tolower($1)}')"
+  elif command -v shasum >/dev/null 2>&1; then
+    actual_sha="$(shasum -a 256 LICENSE | awk '{print tolower($1)}')"
+  elif py_bin="$(find_python)"; then
+    actual_sha="$("$py_bin" -c 'import hashlib, pathlib; print(hashlib.sha256(pathlib.Path("LICENSE").read_bytes()).hexdigest())')"
+  else
+    log_fail "No SHA-256 tool available to verify LICENSE integrity."
     return 0
   fi
 
-  if ! grep -q "GNU GENERAL PUBLIC LICENSE" LICENSE || ! grep -q "END OF TERMS AND CONDITIONS" LICENSE; then
-    log_fail "LICENSE missing required canonical GPLv3 markers."
+  if [[ "$actual_sha" != "$expected_sha" ]]; then
+    log_fail "LICENSE SHA-256 mismatch (got $actual_sha, expected $expected_sha)."
     return 0
   fi
 
-  log_pass "Canonical GPLv3 LICENSE verified ($line_count lines, $byte_count bytes)."
+  log_pass "Canonical GPLv3 LICENSE SHA-256 verified ($expected_sha)."
 }
 
-# 7. Project-specific extension hooks (customize after fork)
+# 9. Project-specific extension hooks (customize after fork)
 run_project_linters() {
   # Example: ruff check . | eslint . | golangci-lint run | cargo clippy -- -D warnings
   log_info "Hook run_project_linters: no project linter configured yet."
@@ -256,18 +535,19 @@ run_project_tests() {
 }
 
 run_project_security_checks() {
-  # Example: osv-scanner . | trivy fs . | cargo audit | semgrep --error
+  # Example: reuse lint | osv-scanner . | trivy fs . | cargo deny check licenses
   log_info "Hook run_project_security_checks: no additional security scanner configured yet."
 }
 
 main() {
-  log_info "Starting Layer-1 verification in: $REPO_ROOT"
+  log_info "Starting Layer-1 verification in: $REPO_ROOT (strict=$STRICT)"
+  collect_working_files
 
   check_tracked_secrets
   check_merge_markers
   check_secret_scan
   check_scripts
-  check_config_syntax
+  check_configs_spdx_and_budgets
   check_license
 
   run_project_linters
