@@ -205,7 +205,7 @@ check_secret_scan() {
 check_scripts() {
   local err=0
   local missing_shellcheck=0
-  local f py_bin='' sc_out=''
+  local f py_bin='' sc_out='' pwsh_out=''
   py_bin="$(find_python || true)"
 
   for f in "${WORKING_FILES[@]+"${WORKING_FILES[@]}"}"; do
@@ -227,7 +227,7 @@ check_scripts() {
         ;;
       scripts/*.ps1|tests/*.ps1)
         if command -v pwsh >/dev/null 2>&1; then
-          if ! PS_TARGET_FILE="$f" pwsh -NoProfile -NonInteractive -Command - >/dev/null 2>&1 <<'PSEOF'
+          if ! pwsh_out="$(PS_TARGET_FILE="$f" pwsh -NoProfile -NonInteractive -Command - 2>&1 <<'PSEOF'
 $p = $env:PS_TARGET_FILE
 $e = $null
 [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $p).Path, [ref]$null, [ref]$e)
@@ -236,8 +236,9 @@ if ($e.Count -gt 0) {
   exit 1
 }
 PSEOF
-          then
+          )"; then
             log_fail "PowerShell syntax error in $f"
+            [[ -n "$pwsh_out" ]] && printf '%s\n' "$pwsh_out" >&2
             err=1
           fi
         fi
