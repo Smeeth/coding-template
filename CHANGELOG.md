@@ -6,6 +6,8 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Added
 
+- Read-only GitHub Actions CI inspector (`scripts/check-ci.py`) using `gh` keyring, env/dotenv fallback, or public HTTPS `GET` API with automatic token redaction.
+- Deterministic `USAGE.md` <-> `ANLEITUNG.md` SHA-256 drift blocker and structural parity check in `scripts/verify.*`, backed by `documentation-sync.md`, `auditor`, and self-tests.
 - Deterministic Antigravity `PreToolUse` lifecycle guard (`.agents/hooks.json` + `scripts/agent-guard.py`) blocking destructive shell operations and real `.env`/key file access, and prompting on direct `main`/`master` commits.
 - Dual-OS automated self-tests (`tests/test_scripts.sh`, `tests/test_scripts.ps1`) covering `worktree.*`, `verify.*`, and `agent-guard.py`.
 - On-demand skills & playbooks: `.agents/skills/antigravity-orchestration/` (incl. quota-aware `/swarm` Claude pinning protocol), `.agents/skills/bootstrap-project/`, and `.agents/skills/engineering-playbooks/` (refactoring, performance investigation, legacy modernization, and systematic debugging).

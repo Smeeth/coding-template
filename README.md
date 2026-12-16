@@ -48,6 +48,7 @@ Discover -> Spec / ADR -> Isolate (Worktree) -> Implement -> Verify (3-Layer Gat
 | Create Worktree | `./scripts/worktree.sh create <task> [branch] [base]` | `pwsh -File ./scripts/worktree.ps1 create <task> [branch] [base]` |
 | List / Status | `./scripts/worktree.sh list` / `status <task>` | `pwsh -File ./scripts/worktree.ps1 list` / `status <task>` |
 | Remove Worktree | `./scripts/worktree.sh remove <task>` | `pwsh -File ./scripts/worktree.ps1 remove <task>` |
+| Inspect GitHub CI | `python3 ./scripts/check-ci.py --limit 3 --logs` | `python ./scripts/check-ci.py --limit 3 --logs` |
 
 ## Dual-Forge CI & Dual-Remote Git (Codeberg + GitHub)
 

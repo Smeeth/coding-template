@@ -193,8 +193,8 @@ Follow .agents/skills/antigravity-orchestration/SKILL.md and references/claude-s
 
 Prompt rules alone can fail under context pressure or prompt injection. [.agents/hooks.json](./.agents/hooks.json) invokes [scripts/agent-guard.py](./scripts/agent-guard.py) (pure Python 3 stdlib, zero external dependencies) **before** tool execution:
 
-- **Hard `deny` on destructive commands:** `rm -rf` / `rm -r -f`, PowerShell `Remove-Item -Recurse -Force`, `git reset --hard`, `git clean -f`, `git push -f`/`--force`/`--force-with-lease`, `git checkout -f`/`--`, and `git restore`.
-- **Hard `deny` on secret file access:** blocks `read_file`, `view_file`, `write_file`, `edit_file` (and Antigravity aliases `write_to_file`, `replace_file_content`, `multi_replace_file_content`) on `.env`, `.env.*` (except `.env.example`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa`, and `id_ed25519` (case-insensitive for Windows NTFS safety).
+- **Hard `deny` on destructive or mutating commands:** `rm -rf` / `rm -Rf` / `rm -r -f`, PowerShell `Remove-Item -Recurse -Force`, `git reset --hard`, `git clean -f`, `git push -f`/`--force`/`--force-with-lease`, `git checkout -f`/`--`, `git restore`, `gh auth token`, and mutating `gh` commands (`repo`, `pr`, `issue`, `release`, `secret`, `variable`, non-`GET` `gh api`).
+- **Hard `deny` on secret file access:** blocks `read_file`, `view_file`, `write_file`, `edit_file` (and Antigravity aliases `write_to_file`, `replace_file_content`, `multi_replace_file_content`) plus direct shell reads (`cat`, `Get-Content`, etc.) on `.env`, `.env.*` (except `.env.example`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa`, and `id_ed25519` (case-insensitive for Windows NTFS safety).
 - **Mandatory `force_ask` on protected branches:** direct `git commit` while `HEAD` is on `main` or `master` (or if the target repo cannot be verified) triggers explicit confirmation.
 - **Fail-closed:** malformed hook payloads default to `force_ask`.
 
@@ -230,7 +230,22 @@ pwsh -NoProfile -File ./tests/test_scripts.ps1
 ./tests/test_scripts.sh
 ```
 
-`scripts/verify.*` also enforce `NFR-001` token budgets automatically (`AGENTS.md <= 70` lines without frontmatter, `always_on <= 6,000` bytes, frontmatter metadata `<= 4,500` bytes, each `SKILL.md <= 100` lines). Use `/learn` to persist recurring project lessons into `.agents/rules/` or `.agents/skills/` rather than bloating `AGENTS.md`.
+`scripts/verify.*` also enforce `NFR-001` token budgets automatically (`AGENTS.md <= 70` lines without frontmatter, `always_on <= 6,000` bytes, frontmatter metadata `<= 4,500` bytes, each `SKILL.md <= 100` lines) as well as strict SHA-256 and structural parity between `USAGE.md` and `ANLEITUNG.md`. Use `/learn` to persist recurring project lessons into `.agents/rules/` or `.agents/skills/` rather than bloating `AGENTS.md`.
+
+### 5.4 Read-Only GitHub Actions Inspector (`scripts/check-ci.py`)
+
+To inspect GitHub Actions runs, job steps, and failure logs without exposing a PAT to the agent context, use [scripts/check-ci.py](./scripts/check-ci.py) (pure Python 3 stdlib, strictly HTTPS `GET` requests, automatic token redaction):
+
+```sh
+python ./scripts/check-ci.py --limit 3 --logs
+python ./scripts/check-ci.py --branch main --wait --logs
+```
+
+Authentication priority (never printed to stdout/stderr):
+
+1. **`gh` CLI keyring (recommended):** `gh auth login` with a fine-grained read-only PAT (`Actions: Read-only`, `Metadata: Read-only`) stored in the OS credential manager.
+2. **Environment / local `.env` fallback:** `GITHUB_CI_READ_TOKEN` in process env or gitignored `.env`.
+3. **Unauthenticated fallback:** reads public workflow/job status when no token is configured.
 
 ---
 
@@ -238,5 +253,5 @@ pwsh -NoProfile -File ./tests/test_scripts.ps1
 
 - **WSL2 `git` warns `Git unavailable` inside a Windows-created `.worktrees/<task>`:** Git for Windows writes a `C:/...` path inside `.git` worktree pointer files, which Linux `/usr/bin/git` inside WSL2 cannot dereference. `scripts/verify.sh` falls back cleanly to `find` (ignoring `node_modules/`, `.venv/`, `target/`, etc.), while `./tests/test_scripts.sh` validates full Git + `worktree.sh` behavior inside `/tmp`. In CI or native WSL2 clones, `git` works directly.
 - **`[WARN] gitleaks / shellcheck / PyYAML not installed` locally vs. `--strict` failure:** Default local runs warn when optional tools are absent; passing `--strict` / `-Strict` enforces fail-closed behavior (used in `.github/workflows/ci.yaml`). Install `gitleaks`, `shellcheck`, and `PyYAML` if you want `--strict` locally, or pass `--gitleaks-external` / `-GitleaksExternal` when Gitleaks runs as an external CI job.
-- **Agent reports tool blocked when reading `.env`:** This is intentional (`scripts/agent-guard.py`). Edit `.env` yourself, and keep only variable names and `CHANGE_ME_*` placeholders in `.env.example`.
+- **Agent reports tool blocked when reading `.env`:** This is intentional ([scripts/agent-guard.py](./scripts/agent-guard.py)). Edit `.env` yourself, and keep only variable names and `CHANGE_ME_*` placeholders in `.env.example`.
 - **Prompted on `git commit` (`force_ask`):** You are committing directly on `main` or `master`. Create an isolated worktree via `scripts/worktree.*` unless you intentionally want a Tier-0 exception.
