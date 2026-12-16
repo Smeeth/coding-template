@@ -277,6 +277,7 @@ function Test-ConfigsSpdxAndBudgets([string]$Root, [string[]]$WorkingFiles, [str
   }
 
   $pyScript = @'
+import hashlib
 import json
 import math
 import pathlib
@@ -465,6 +466,94 @@ else:
         errors.append(f"always_on footprint exceeds 6000 B ({always_bytes} B).")
     if meta_bytes > 4500:
         errors.append(f"Frontmatter metadata exceeds 4500 B ({meta_bytes} B).")
+
+# USAGE.md <-> ANLEITUNG.md parity & SHA-256 drift gate
+usage_p = pathlib.Path("USAGE.md")
+anleitung_p = pathlib.Path("ANLEITUNG.md")
+if usage_p.is_file() != anleitung_p.is_file():
+    errors.append("USAGE.md and ANLEITUNG.md must both exist together.")
+elif usage_p.is_file() and anleitung_p.is_file():
+    usage_bytes = usage_p.read_bytes()
+    usage_sha = hashlib.sha256(usage_bytes).hexdigest()
+    usage_text = usage_bytes.decode("utf-8")
+    anleitung_text = anleitung_p.read_text(encoding="utf-8")
+
+    sha_matches = re.findall(
+        r"(?m)^\[//\]: # \(usage-sha256: ([a-f0-9]{64})\)\s*$",
+        anleitung_text,
+    )
+    if not sha_matches:
+        errors.append(
+            f"ANLEITUNG.md missing '[//]: # (usage-sha256: {usage_sha})' sync marker."
+        )
+    elif sha_matches[-1] != usage_sha:
+        errors.append(
+            f"USAGE.md / ANLEITUNG.md drift: ANLEITUNG.md usage-sha256 is {sha_matches[-1]}, expected {usage_sha}."
+        )
+
+    def extract_md_structure(md_text):
+        headings = []
+        fences = []
+        cli_blocks = []
+        tables = []
+        links = set()
+        in_fence = False
+        fence_lang = ""
+        cur_cli = []
+        cur_table_rows = 0
+
+        for line in md_text.splitlines():
+            if not in_fence:
+                fm = re.match(r"^```([A-Za-z0-9_-]*)\s*$", line)
+                if fm:
+                    if cur_table_rows > 0:
+                        tables.append(cur_table_rows)
+                        cur_table_rows = 0
+                    in_fence = True
+                    fence_lang = fm.group(1).lower()
+                    fences.append(fence_lang)
+                    cur_cli = []
+                    continue
+
+                if re.match(r"^\s*\|.*\|\s*$", line):
+                    cur_table_rows += 1
+                elif cur_table_rows > 0:
+                    tables.append(cur_table_rows)
+                    cur_table_rows = 0
+
+                hm = re.match(r"^(#{1,6})\s+", line)
+                if hm:
+                    headings.append(len(hm.group(1)))
+
+                for lnk in re.findall(r"\[[^\]]+\]\((\./[^)#\s]+)", line):
+                    if lnk in ("./USAGE.md", "./ANLEITUNG.md"):
+                        links.add("<MUTUAL_GUIDE>")
+                    else:
+                        links.add(lnk)
+            else:
+                if re.match(r"^```\s*$", line):
+                    in_fence = False
+                    if fence_lang in ("sh", "bash", "powershell", "pwsh"):
+                        cli_blocks.append(cur_cli)
+                    fence_lang = ""
+                    cur_cli = []
+                elif fence_lang in ("sh", "bash", "powershell", "pwsh"):
+                    stripped = line.strip()
+                    if stripped and not stripped.startswith("#"):
+                        cur_cli.append(stripped)
+
+        if cur_table_rows > 0:
+            tables.append(cur_table_rows)
+        return headings, fences, cli_blocks, tables, sorted(links)
+
+    u_struct = extract_md_structure(usage_text)
+    a_struct = extract_md_structure(anleitung_text)
+    labels = ("headings", "code-block languages", "CLI code blocks", "table row counts", "relative links")
+    for label, u_val, a_val in zip(labels, u_struct, a_struct):
+        if u_val != a_val:
+            errors.append(
+                f"USAGE.md / ANLEITUNG.md structural parity mismatch in {label}: USAGE={u_val!r} vs ANLEITUNG={a_val!r}"
+            )
 
 for w in warnings:
     print(f"WARN:{w}")

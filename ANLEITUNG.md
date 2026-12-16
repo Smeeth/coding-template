@@ -193,8 +193,8 @@ Befolge .agents/skills/antigravity-orchestration/SKILL.md und references/claude-
 
 Reine Prompt-Regeln können bei großem Kontext oder Prompt-Injection versagen. Deshalb ruft [.agents/hooks.json](./.agents/hooks.json) das Python-Skript [scripts/agent-guard.py](./scripts/agent-guard.py) (reine Python-3-Stdlib, keine externen Abhängigkeiten) **vor** jedem Tool-Aufruf auf:
 
-- **Hartes `deny` für destruktive Befehle:** `rm -rf` / `rm -r -f`, PowerShell `Remove-Item -Recurse -Force`, `git reset --hard`, `git clean -f`, `git push -f`/`--force`/`--force-with-lease`, `git checkout -f`/`--` sowie `git restore`.
-- **Hartes `deny` für Secret-Dateizugriffe:** blockt `read_file`, `view_file`, `write_file`, `edit_file` (sowie die Antigravity-Aliase `write_to_file`, `replace_file_content`, `multi_replace_file_content`) auf `.env`, `.env.*` (außer `.env.example`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa` und `id_ed25519` (case-insensitiv zum Schutz unter Windows NTFS).
+- **Hartes `deny` für destruktive oder schreibende Befehle:** `rm -rf` / `rm -Rf` / `rm -r -f`, PowerShell `Remove-Item -Recurse -Force`, `git reset --hard`, `git clean -f`, `git push -f`/`--force`/`--force-with-lease`, `git checkout -f`/`--`, `git restore`, `gh auth token` sowie schreibende `gh`-Befehle (`repo`, `pr`, `issue`, `release`, `secret`, `variable`, nicht-`GET` `gh api`).
+- **Hartes `deny` für Secret-Dateizugriffe:** blockt `read_file`, `view_file`, `write_file`, `edit_file` (sowie die Antigravity-Aliase `write_to_file`, `replace_file_content`, `multi_replace_file_content`) und direkte Shell-Reads (`cat`, `Get-Content` usw.) auf `.env`, `.env.*` (außer `.env.example`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa` und `id_ed25519` (case-insensitiv zum Schutz unter Windows NTFS).
 - **Pflicht-Rückfrage (`force_ask`) auf geschützten Branches:** Ein direktes `git commit` auf `main` oder `master` (oder wenn das Ziel-Repo nicht verifizierbar ist) verlangt eine explizite Bestätigung.
 - **Fail-Closed:** Ungültige Hook-Payloads führen automatisch zu `force_ask`.
 
@@ -230,7 +230,22 @@ pwsh -NoProfile -File ./tests/test_scripts.ps1
 ./tests/test_scripts.sh
 ```
 
-`scripts/verify.*` prüfen die Token-Budgets (`NFR-001`) automatisch (`AGENTS.md <= 70` Zeilen ohne Frontmatter, `always_on <= 6,000` Bytes, Frontmatter-Metadaten `<= 4,500` Bytes, jede `SKILL.md <= 100` Zeilen). Wiederkehrende Projektregeln speicherst du über `/learn` in `.agents/rules/` oder `.agents/skills/`, statt `AGENTS.md` aufzublähen.
+`scripts/verify.*` prüfen die Token-Budgets (`NFR-001`) automatisch (`AGENTS.md <= 70` Zeilen ohne Frontmatter, `always_on <= 6,000` Bytes, Frontmatter-Metadaten `<= 4,500` Bytes, jede `SKILL.md <= 100` Zeilen) sowie strikte SHA-256- und Struktur-Parität zwischen `USAGE.md` und `ANLEITUNG.md`. Wiederkehrende Projektregeln speicherst du über `/learn` in `.agents/rules/` oder `.agents/skills/`, statt `AGENTS.md` aufzublähen.
+
+### 5.4 Schreibgeschützter GitHub-Actions-Inspektor (`scripts/check-ci.py`)
+
+Um GitHub-Actions-Runs, Job-Steps und Fehler-Logs zu prüfen, ohne einen PAT im Agenten-Kontext offenzulegen, nutzt du [scripts/check-ci.py](./scripts/check-ci.py) (reine Python-3-Stdlib, ausschließlich HTTPS-`GET`-Anfragen, automatische Token-Schwärzung):
+
+```sh
+python ./scripts/check-ci.py --limit 3 --logs
+python ./scripts/check-ci.py --branch main --wait --logs
+```
+
+Auth-Priorität (wird niemals auf stdout/stderr ausgegeben):
+
+1. **`gh`-CLI-Keyring (empfohlen):** `gh auth login` mit einem Fine-Grained Read-Only PAT (`Actions: Read-only`, `Metadata: Read-only`) im OS-Credential-Manager.
+2. **Umgebungsvariable / lokale `.env` als Fallback:** `GITHUB_CI_READ_TOKEN` in der Prozess-Umgebung oder in gitignorierter `.env`.
+3. **Unauthentifizierter Fallback:** liest den öffentlichen Workflow-/Job-Status, falls kein Token hinterlegt ist.
 
 ---
 
@@ -240,3 +255,5 @@ pwsh -NoProfile -File ./tests/test_scripts.ps1
 - **`[WARN] gitleaks / shellcheck / PyYAML not installed` lokal vs. Abbruch mit `--strict`:** Lokale Standardläufe warnen lediglich, wenn optionale Tools fehlen; mit `--strict` / `-Strict` schlägt die Prüfung (wie in `.github/workflows/ci.yaml`) hart fehl. Installiere `gitleaks`, `shellcheck` und `PyYAML`, falls du `--strict` lokal erzwingen willst, oder übergib `--gitleaks-external` / `-GitleaksExternal`, wenn Gitleaks als eigener CI-Job läuft.
 - **Agent meldet blockierten Zugriff auf `.env`:** Das ist ein gewollter Schutz durch [scripts/agent-guard.py](./scripts/agent-guard.py). Bearbeite `.env` selbst und pflege nur Variablennamen und `CHANGE_ME_*`-Platzhalter in `.env.example`.
 - **Bestätigungsabfrage bei `git commit` (`force_ask`):** Du committest direkt auf `main` oder `master`. Lege über `scripts/worktree.*` ein isoliertes Worktree an, sofern du nicht bewusst eine Tier-0-Ausnahme bestätigst.
+
+[//]: # (usage-sha256: 7c658318f5ff76196c02ade7e8cd231defd560cf3904a1e40033ff579ee0501a)

@@ -38,3 +38,6 @@
 
 - **2026-12-16 — Project usage guides (`USAGE.md` & `ANLEITUNG.md`):** Added step-by-step English guide (`USAGE.md`) and German translation (`ANLEITUNG.md`) covering bootstrap, risk tiers, Orchestrator vs. Claude `/swarm`, hooks, dual-OS verification, and troubleshooting, linked from `README.md`.
   **Verify:** Pending L1 + L2 gate. **Refs:** `USAGE.md`, `ANLEITUNG.md`, `README.md`, `docs/task_on_hand.md`.
+
+- **2026-12-16 — Gitleaks CI fix, guide parity gate & read-only `check-ci.py`:** Allowlisted `GPL-3.0-or-later` SPDX false positive in `.gitleaks.toml`, enforced `USAGE.md` <-> `ANLEITUNG.md` SHA-256/structural parity in `verify.*`, added read-only `scripts/check-ci.py`, and blocked `gh auth token`/mutating `gh`/shell `.env` reads in `agent-guard.py`.
+  **Verify:** Pending L1/L2 & live CI run. **Refs:** `.gitleaks.toml`, `scripts/check-ci.py`, `scripts/verify.*`, `scripts/agent-guard.py`, `tests/test_scripts.*`.

@@ -18,4 +18,5 @@ regexes = [
   '''EXAMPLE_[A-Z0-9_]+''',
   '''PLACEHOLDER_[A-Z0-9_]+''',
   '''DUMMY_[A-Z0-9_]+''',
+  '''GPL-3\.0-or-later''',
 ]

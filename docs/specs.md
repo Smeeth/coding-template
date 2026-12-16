@@ -10,7 +10,7 @@
 - **Status:** `Accepted`
 - **Acceptance Criteria:**
   - `.gitignore` blocks `.env`, `.env.*` (except `.env.example`), and key/cert files across root and subdirectories.
-  - `.gitleaks.toml` allowlists only `.env.example`, `.gitleaks.toml`, and documented placeholder regexes (no broad `docs/adr/` path exemption).
+  - `.gitleaks.toml` allowlists only `.env.example`, `.gitleaks.toml`, documented placeholder regexes, and the public `GPL-3.0-or-later` SPDX identifier (no broad `docs/adr/` path exemption).
   - `.github/workflows/ci.yaml`, `.forgejo/workflows/ci.yaml`, and `scripts/verify.*` block tracked root/subdirectory secret files and scan for leaks; `.env.example` contains only `CHANGE_ME_*` placeholders.
 
 ### SEC-002: Least-Privilege, Input Validation, Hooks & Deterministic Pinning
@@ -20,7 +20,8 @@
   - Both CI workflows set `permissions: contents: read`, pin runners explicitly, pin actions and `.pre-commit-config.yaml` hooks by immutable 40-char commit SHA and OCI images by version + `@sha256` digest, and include `renovate.json`.
   - `scripts/worktree.sh` and `scripts/worktree.ps1` reject path traversal (`..`, `/`, `\`), invalid task names, leading `-` in `branch_name`/`base_ref`, and invalid `git check-ref-format --branch` names.
   - `scripts/verify.sh` and `scripts/verify.ps1` pass file paths safely without script-string interpolation and enforce workflow `permissions` + SHA/digest pins.
-  - `.agents/hooks.json` + `scripts/agent-guard.py` deterministically deny destructive commands and direct `.env`/private-key file tool access, prompt (`force_ask`) on direct commits to `main`/`master`, and fail closed on invalid payloads.
+  - `.agents/hooks.json` + `scripts/agent-guard.py` deterministically deny destructive commands, `gh auth token` / mutating `gh` operations, and direct file/shell `.env`/private-key access, prompt (`force_ask`) on direct commits to `main`/`master`, and fail closed on invalid payloads.
+  - `scripts/check-ci.py` performs strictly read-only HTTPS `GET` inspection of GitHub Actions runs/logs via `gh` keyring, env/dotenv fallback, or unauthenticated public API with automatic token redaction.
 
 ### SEC-003: Mandatory `GPL-3.0-or-later` License & Compatibility Gate
 
@@ -36,8 +37,8 @@
 
 - **Status:** `Accepted`
 - **Acceptance Criteria:**
-  - Feature parity across WSL2 Ubuntu (`scripts/verify.sh`, `scripts/worktree.sh`) and Windows PowerShell 7+ (`scripts/verify.ps1`, `scripts/worktree.ps1`), including `.gitignore`-aware file discovery, `--strict`/`-Strict`, and `--gitleaks-external`/`-GitleaksExternal`.
-  - Automated dual-OS self-tests (`tests/test_scripts.sh`, `tests/test_scripts.ps1`) cover worktree validation, verify failure/injection/gitignore cases, and `agent-guard.py` hook decisions.
+  - Feature parity across WSL2 Ubuntu (`scripts/verify.sh`, `scripts/worktree.sh`) and Windows PowerShell 7+ (`scripts/verify.ps1`, `scripts/worktree.ps1`), including `.gitignore`-aware file discovery, `--strict`/`-Strict`, `--gitleaks-external`/`-GitleaksExternal`, and deterministic `USAGE.md` <-> `ANLEITUNG.md` SHA-256 + structural parity verification.
+  - Automated dual-OS self-tests (`tests/test_scripts.sh`, `tests/test_scripts.ps1`) cover worktree validation, verify failure/injection/gitignore/guide-parity cases, `check-ci.py`, and `agent-guard.py` hook decisions.
   - `.github/workflows/ci.yaml` and `.forgejo/workflows/ci.yaml` delegate verification to `./scripts/verify.sh` and `./tests/test_scripts.sh` with zero GitHub-only actions on Forgejo.
 
 ### FR-002: `<First Project Feature — Populate After Fork via discover-and-spec>`
