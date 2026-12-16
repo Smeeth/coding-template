@@ -216,9 +216,10 @@ function Test-Scripts([string]$Root, [string[]]$WorkingFiles, [string]$PythonExe
         }
       }
       if ($hasShellcheck) {
-        & shellcheck -s bash $full 2>$null | Out-Null
+        $scOut = & shellcheck -s bash $full 2>&1
         if ($LASTEXITCODE -ne 0) {
           Write-Fail "shellcheck reported issues in $rel"
+          foreach ($line in @($scOut)) { [Console]::Error.WriteLine("$line") }
           $err = $true
         }
       } else {

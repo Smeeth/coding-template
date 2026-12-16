@@ -205,7 +205,7 @@ check_secret_scan() {
 check_scripts() {
   local err=0
   local missing_shellcheck=0
-  local f py_bin=''
+  local f py_bin='' sc_out=''
   py_bin="$(find_python || true)"
 
   for f in "${WORKING_FILES[@]+"${WORKING_FILES[@]}"}"; do
@@ -216,8 +216,9 @@ check_scripts() {
           err=1
         fi
         if command -v shellcheck >/dev/null 2>&1; then
-          if ! shellcheck -s bash "$f" >/dev/null 2>&1; then
+          if ! sc_out="$(shellcheck -s bash "$f" 2>&1)"; then
             log_fail "shellcheck reported issues in $f"
+            printf '%s\n' "$sc_out" >&2
             err=1
           fi
         else
@@ -226,7 +227,16 @@ check_scripts() {
         ;;
       scripts/*.ps1|tests/*.ps1)
         if command -v pwsh >/dev/null 2>&1; then
-          if ! PS_TARGET_FILE="$f" pwsh -NoProfile -NonInteractive -Command '$p = $env:PS_TARGET_FILE; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $p).Path, [ref]$null, [ref]$e); if ($e.Count -gt 0) { $e | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }' >/dev/null 2>&1; then
+          if ! PS_TARGET_FILE="$f" pwsh -NoProfile -NonInteractive -Command - >/dev/null 2>&1 <<'PSEOF'
+$p = $env:PS_TARGET_FILE
+$e = $null
+[void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $p).Path, [ref]$null, [ref]$e)
+if ($e.Count -gt 0) {
+  $e | ForEach-Object { [Console]::Error.WriteLine($_.Message) }
+  exit 1
+}
+PSEOF
+          then
             log_fail "PowerShell syntax error in $f"
             err=1
           fi
@@ -592,7 +602,7 @@ check_license() {
     return 0
   fi
 
-  local actual_sha=""
+  local actual_sha="" py_bin=""
   if command -v sha256sum >/dev/null 2>&1; then
     actual_sha="$(sha256sum LICENSE | awk '{print tolower($1)}')"
   elif command -v shasum >/dev/null 2>&1; then
