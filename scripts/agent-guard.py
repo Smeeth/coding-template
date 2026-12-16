@@ -24,7 +24,7 @@ KEY_NAME_RE = re.compile(r"^(id_rsa|id_ed25519)$", re.IGNORECASE)
 
 DESTRUCTIVE_PATTERNS = [
     (
-        re.compile(r"(?:^|[;&|(\s])rm\s+(?=[^;&|\n]*(?:-[A-Za-z]*r\b|--recursive\b))(?=[^;&|\n]*(?:-[A-Za-z]*f\b|--force\b))"),
+        re.compile(r"(?:^|[;&|(\s])rm\s+(?=[^;&|\n]*(?:-[A-Za-z]*r[A-Za-z]*\b|--recursive\b))(?=[^;&|\n]*(?:-[A-Za-z]*f[A-Za-z]*\b|--force\b))"),
         "Blocked destructive recursive forced delete (`rm -rf`).",
     ),
     (

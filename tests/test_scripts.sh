@@ -70,7 +70,7 @@ assert_guard_decision() {
     printf '[PASS] %s (decision=%s)\n' "$desc" "$decision"
     PASS_COUNT=$((PASS_COUNT + 1))
   else
-    printf '[FAIL] %s (rc=%d decision=%r expected=%r raw=%r)\n' "$desc" "$rc" "$decision" "$expected" "$out" >&2
+    printf "[FAIL] %s (rc=%d decision='%s' expected='%s' raw='%s')\n" "$desc" "$rc" "$decision" "$expected" "$out" >&2
     FAIL_COUNT=$((FAIL_COUNT + 1))
   fi
 }
