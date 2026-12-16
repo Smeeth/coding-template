@@ -75,7 +75,7 @@ function Assert-GuardDecision([string]$Desc, [string]$Expected, [string]$JsonInp
 try {
   $fixture = Join-Path $tmpDir 'repo'
   New-Item -ItemType Directory -Path (Join-Path $fixture 'scripts'), (Join-Path $fixture '.agents') | Out-Null
-  Copy-Item (Join-Path $repoRoot 'scripts\verify.ps1'), (Join-Path $repoRoot 'scripts\worktree.ps1'), (Join-Path $repoRoot 'scripts\agent-guard.py') -Destination (Join-Path $fixture 'scripts')
+  Copy-Item (Join-Path $repoRoot 'scripts\verify.ps1'), (Join-Path $repoRoot 'scripts\worktree.ps1'), (Join-Path $repoRoot 'scripts\agent-guard.py'), (Join-Path $repoRoot 'scripts\check-ci.py') -Destination (Join-Path $fixture 'scripts')
   Copy-Item (Join-Path $repoRoot 'LICENSE'), (Join-Path $repoRoot '.gitleaks.toml'), (Join-Path $repoRoot '.env.example') -Destination $fixture
   Copy-Item (Join-Path $repoRoot '.agents\hooks.json') -Destination (Join-Path $fixture '.agents')
 
@@ -151,14 +151,40 @@ try {
   Invoke-Checked 'verify.ps1 fails when script lacks 3-line SPDX header' $false { pwsh -NoProfile -File $vfScript -GitleaksExternal }
   Remove-Item -LiteralPath $noSpdx -Force
 
+  # USAGE.md <-> ANLEITUNG.md parity and SHA-256 drift tests
+  $fxUsage = Join-Path $fixture 'USAGE.md'
+  $fxAnleitung = Join-Path $fixture 'ANLEITUNG.md'
+  [System.IO.File]::WriteAllText($fxUsage, "# Guide`n`n> [DE](./ANLEITUNG.md)`n`n``````sh`necho ok`n```````n", [System.Text.UTF8Encoding]::new($false))
+  $uSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $fxUsage).Hash.ToLowerInvariant()
+  [System.IO.File]::WriteAllText($fxAnleitung, "# Anleitung`n`n> [EN](./USAGE.md)`n`n``````sh`necho ok`n```````n`n[//]: # (usage-sha256: $uSha)`n", [System.Text.UTF8Encoding]::new($false))
+  Invoke-Checked 'verify.ps1 passes synced USAGE.md and ANLEITUNG.md' $true { pwsh -NoProfile -File $vfScript -GitleaksExternal }
+
+  [System.IO.File]::AppendAllText($fxUsage, "`nDrift`n", [System.Text.UTF8Encoding]::new($false))
+  Invoke-Checked 'verify.ps1 fails on 1-line USAGE.md drift' $false { pwsh -NoProfile -File $vfScript -GitleaksExternal }
+
+  $uSha2 = (Get-FileHash -Algorithm SHA256 -LiteralPath $fxUsage).Hash.ToLowerInvariant()
+  [System.IO.File]::WriteAllText($fxAnleitung, "## Falsche Ebene`n`n> [EN](./USAGE.md)`n`n``````sh`necho ok`n```````n`n[//]: # (usage-sha256: $uSha2)`n", [System.Text.UTF8Encoding]::new($false))
+  Invoke-Checked 'verify.ps1 fails on heading parity mismatch even if hash updated' $false { pwsh -NoProfile -File $vfScript -GitleaksExternal }
+  Remove-Item -LiteralPath $fxUsage, $fxAnleitung -Force
+
+  # check-ci.py CLI smoke test
+  Invoke-Checked 'check-ci.py --help exits 0' $true { & $pyExe (Join-Path $fixture 'scripts\check-ci.py') --help }
+
   # 3. agent-guard.py deterministic hook tests
   $fxJson = $fixture -replace '\\', '/'
   $tmpJson = $tmpDir -replace '\\', '/'
   Assert-GuardDecision 'agent-guard denies rm -rf' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"rm -rf /tmp/foo`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies rm -Rf' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"rm -Rf /tmp/foo`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard denies split rm -r -f' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"rm -r -f /tmp/foo`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard denies git push --force' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git push --force origin main`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard denies chained git push -f; echo hi' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git push -f; echo hi`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard denies git checkout -f' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git checkout -f`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies gh auth token' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"gh auth token`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies gh pr merge 1' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"gh pr merge 1`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies cat .env' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"cat .env`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies Get-Content .env' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"Get-Content .env`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard allows cat .env.example' 'allow' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"cat .env.example`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard allows python ./scripts/check-ci.py' 'allow' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"python ./scripts/check-ci.py --limit 1`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard asks on direct git commit on main' 'force_ask' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git commit -m test`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard fails closed when git commit target dir is not a repo' 'force_ask' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git commit -m test`"}},`"cwd`":`"$tmpJson`"}"
   Assert-GuardDecision 'agent-guard allows git status' 'allow' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git status`"}},`"cwd`":`"$fxJson`"}"
