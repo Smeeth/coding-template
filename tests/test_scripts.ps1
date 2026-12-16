@@ -1,0 +1,171 @@
+#Requires -Version 7.0
+# tests/test_scripts.ps1
+# Self-tests for scripts/worktree.ps1, scripts/verify.ps1, and scripts/agent-guard.py.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$scriptDir = $PSScriptRoot
+$repoRoot = (Resolve-Path (Join-Path $scriptDir '..')).Path
+
+$script:PassCount = 0
+$script:FailCount = 0
+$tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("tpl-test-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $tmpDir | Out-Null
+
+function Find-Python {
+  foreach ($candidate in @('python3', 'python')) {
+    $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
+    if ($cmd) {
+      & $cmd.Source -c 'import sys' 2>$null | Out-Null
+      if ($LASTEXITCODE -eq 0) { return $cmd.Source }
+    }
+  }
+  return $null
+}
+
+$pyExe = Find-Python
+if (-not $pyExe) {
+  [Console]::Error.WriteLine('[FAIL] Python 3 is required to run tests/test_scripts.ps1')
+  exit 1
+}
+
+function Invoke-Checked([string]$Desc, [bool]$ExpectZero, [scriptblock]$Action) {
+  $prevErr = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & $Action *>$null
+    $rc = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $prevErr
+  }
+  $passed = if ($ExpectZero) { $rc -eq 0 } else { $rc -ne 0 }
+  if ($passed) {
+    Write-Output "[PASS] $Desc"
+    $script:PassCount++
+  } else {
+    [Console]::Error.WriteLine("[FAIL] $Desc (exit=$rc, expectZero=$ExpectZero)")
+    $script:FailCount++
+  }
+}
+
+function Assert-GuardDecision([string]$Desc, [string]$Expected, [string]$JsonInput) {
+  $out = $JsonInput | & $pyExe (Join-Path $repoRoot 'scripts\agent-guard.py')
+  $rc = $LASTEXITCODE
+  $decision = ''
+  try {
+    $decision = ($out | ConvertFrom-Json).decision
+  } catch {
+    $decision = ''
+  }
+
+  if ($rc -eq 0 -and $decision -eq $Expected) {
+    Write-Output "[PASS] $Desc (decision=$decision)"
+    $script:PassCount++
+  } else {
+    [Console]::Error.WriteLine("[FAIL] $Desc (rc=$rc decision='$decision' expected='$Expected' raw='$out')")
+    $script:FailCount++
+  }
+}
+
+try {
+  $fixture = Join-Path $tmpDir 'repo'
+  New-Item -ItemType Directory -Path (Join-Path $fixture 'scripts'), (Join-Path $fixture '.agents') | Out-Null
+  Copy-Item (Join-Path $repoRoot 'scripts\verify.ps1'), (Join-Path $repoRoot 'scripts\worktree.ps1'), (Join-Path $repoRoot 'scripts\agent-guard.py') -Destination (Join-Path $fixture 'scripts')
+  Copy-Item (Join-Path $repoRoot 'LICENSE'), (Join-Path $repoRoot '.gitleaks.toml'), (Join-Path $repoRoot '.env.example') -Destination $fixture
+  Copy-Item (Join-Path $repoRoot '.agents\hooks.json') -Destination (Join-Path $fixture '.agents')
+
+  Set-Content -Path (Join-Path $fixture 'AGENTS.md') -Value "# Fixture AGENTS.md`n`nMinimal fixture for self-tests.`n" -Encoding utf8NoBOM
+  Set-Content -Path (Join-Path $fixture '.gitignore') -Value "node_modules/`n.worktrees/`n" -Encoding utf8NoBOM
+
+  & git -C $fixture init -b main *>$null
+  & git -C $fixture config user.email 'test@example.invalid'
+  & git -C $fixture config user.name 'Template Test'
+  & git -C $fixture add -A
+  & git -C $fixture commit -m 'chore: fixture baseline' *>$null
+
+  $wtScript = Join-Path $fixture 'scripts\worktree.ps1'
+  $vfScript = Join-Path $fixture 'scripts\verify.ps1'
+
+  # 1. worktree.ps1 security & lifecycle tests
+  Invoke-Checked 'worktree.ps1 rejects .. traversal' $false { pwsh -NoProfile -File $wtScript create '../escape' }
+  Invoke-Checked 'worktree.ps1 rejects / in task name' $false { pwsh -NoProfile -File $wtScript create 'foo/bar' }
+  Invoke-Checked 'worktree.ps1 rejects leading - branch' $false { pwsh -NoProfile -File $wtScript create 'oktask' '-orphan' }
+  Invoke-Checked 'worktree.ps1 rejects leading - base ref' $false { pwsh -NoProfile -File $wtScript create 'oktask' 'feat/ok' '--all' }
+  Invoke-Checked 'worktree.ps1 create succeeds' $true { pwsh -NoProfile -File $wtScript create 'oktask' 'feat/ok' 'main' }
+  if (Test-Path (Join-Path $fixture '.worktrees\oktask')) {
+    Write-Output '[PASS] worktree.ps1 creates inside fixture only'
+    $script:PassCount++
+  } else {
+    [Console]::Error.WriteLine('[FAIL] worktree.ps1 creates inside fixture only')
+    $script:FailCount++
+  }
+  Invoke-Checked 'worktree.ps1 status succeeds' $true { pwsh -NoProfile -File $wtScript status 'oktask' }
+  Invoke-Checked 'worktree.ps1 list succeeds' $true { pwsh -NoProfile -File $wtScript list }
+  Invoke-Checked 'worktree.ps1 remove succeeds' $true { pwsh -NoProfile -File $wtScript remove 'oktask' }
+
+  # 2. verify.ps1 baseline + gitignore + injection + negative tests
+  New-Item -ItemType Directory -Path (Join-Path $fixture 'node_modules') | Out-Null
+  Set-Content -Path (Join-Path $fixture 'node_modules\bad.json') -Value "{invalid json :latest`n" -Encoding utf8NoBOM
+
+  $quoteYaml = Join-Path $fixture "quote'test.yaml"
+  Set-Content -Path $quoteYaml -Value "key: value`n" -Encoding utf8NoBOM
+  Invoke-Checked "verify.ps1 passes clean fixture (ignores node_modules & quote'test.yaml)" $true { pwsh -NoProfile -File $vfScript -GitleaksExternal }
+  Remove-Item -LiteralPath $quoteYaml -Force
+
+  # Subdir .env tracked
+  New-Item -ItemType Directory -Path (Join-Path $fixture 'subdir') | Out-Null
+  Set-Content -Path (Join-Path $fixture 'subdir\.env') -Value "SECRET=1`n" -Encoding utf8NoBOM
+  & git -C $fixture add -f 'subdir/.env'
+  Invoke-Checked 'verify.ps1 fails when subdir/.env is tracked' $false { pwsh -NoProfile -File $vfScript -GitleaksExternal }
+  & git -C $fixture reset -q HEAD -- 'subdir/.env'
+  Remove-Item -LiteralPath (Join-Path $fixture 'subdir') -Recurse -Force
+
+  # Unpinned :latest in YAML
+  $badYaml = Join-Path $fixture 'bad.yaml'
+  Set-Content -Path $badYaml -Value "image: alpine:latest`n" -Encoding utf8NoBOM
+  Invoke-Checked 'verify.ps1 fails on :latest in YAML' $false { pwsh -NoProfile -File $vfScript -GitleaksExternal }
+  Remove-Item -LiteralPath $badYaml -Force
+
+  # Floating @main and missing permissions in workflow
+  $wfDir = Join-Path $fixture '.github\workflows'
+  New-Item -ItemType Directory -Path $wfDir -Force | Out-Null
+  Set-Content -Path (Join-Path $wfDir 'bad.yaml') -Value "name: Bad`non: [push]`njobs:`n  build:`n    runs-on: ubuntu-24.04`n    steps:`n      - uses: actions/checkout@main`n" -Encoding utf8NoBOM
+  Invoke-Checked 'verify.ps1 fails on floating @main and missing permissions' $false { pwsh -NoProfile -File $vfScript -GitleaksExternal }
+  Remove-Item -LiteralPath (Join-Path $fixture '.github') -Recurse -Force
+
+  # Tampered LICENSE
+  $licBackup = Join-Path $tmpDir 'LICENSE.orig'
+  Copy-Item (Join-Path $fixture 'LICENSE') $licBackup
+  Add-Content -Path (Join-Path $fixture 'LICENSE') -Value 'X' -NoNewline
+  Invoke-Checked 'verify.ps1 fails when LICENSE is modified' $false { pwsh -NoProfile -File $vfScript -GitleaksExternal }
+  Move-Item -LiteralPath $licBackup -Destination (Join-Path $fixture 'LICENSE') -Force
+
+  # Missing SPDX header
+  $noSpdx = Join-Path $fixture 'scripts\no_spdx.ps1'
+  Set-Content -Path $noSpdx -Value "Write-Output 'hi'`n" -Encoding utf8NoBOM
+  Invoke-Checked 'verify.ps1 fails when script lacks 3-line SPDX header' $false { pwsh -NoProfile -File $vfScript -GitleaksExternal }
+  Remove-Item -LiteralPath $noSpdx -Force
+
+  # 3. agent-guard.py deterministic hook tests
+  $fxJson = $fixture -replace '\\', '/'
+  Assert-GuardDecision 'agent-guard denies rm -rf' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"rm -rf /tmp/foo`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies git push --force' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git push --force origin main`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard asks on direct git commit on main' 'force_ask' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git commit -m test`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard allows git status' 'allow' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git status`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies read_file on backend/.env' 'deny' "{`"toolCall`":{`"name`":`"read_file`",`"args`":{`"Path`":`"$fxJson/backend/.env`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies read_file on keys/id_rsa' 'deny' "{`"toolCall`":{`"name`":`"read_file`",`"args`":{`"Path`":`"$fxJson/keys/id_rsa`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard allows read_file on .env.example' 'allow' "{`"toolCall`":{`"name`":`"read_file`",`"args`":{`"Path`":`"$fxJson/.env.example`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard fails closed (force_ask) on malformed JSON' 'force_ask' '{not-valid-json'
+
+  Write-Output "`n[SUMMARY] Passed: $($script:PassCount), Failed: $($script:FailCount)"
+  if ($script:FailCount -gt 0) { exit 1 }
+} finally {
+  if (Test-Path -LiteralPath $tmpDir) {
+    Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
