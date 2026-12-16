@@ -194,7 +194,7 @@ Follow .agents/skills/antigravity-orchestration/SKILL.md and references/claude-s
 Prompt rules alone can fail under context pressure or prompt injection. [.agents/hooks.json](./.agents/hooks.json) invokes [scripts/agent-guard.py](./scripts/agent-guard.py) (pure Python 3 stdlib, zero external dependencies) **before** tool execution:
 
 - **Hard `deny` on destructive commands:** `rm -rf` / `rm -r -f`, PowerShell `Remove-Item -Recurse -Force`, `git reset --hard`, `git clean -f`, `git push -f`/`--force`/`--force-with-lease`, `git checkout -f`/`--`, and `git restore`.
-- **Hard `deny` on secret file access:** blocks `read_file`, `view_file`, `write_file`, and `edit_file` on `.env`, `.env.*` (except `.env.example`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa`, and `id_ed25519` (case-insensitive for Windows NTFS safety).
+- **Hard `deny` on secret file access:** blocks `read_file`, `view_file`, `write_file`, `edit_file` (and Antigravity aliases `write_to_file`, `replace_file_content`, `multi_replace_file_content`) on `.env`, `.env.*` (except `.env.example`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa`, and `id_ed25519` (case-insensitive for Windows NTFS safety).
 - **Mandatory `force_ask` on protected branches:** direct `git commit` while `HEAD` is on `main` or `master` (or if the target repo cannot be verified) triggers explicit confirmation.
 - **Fail-closed:** malformed hook payloads default to `force_ask`.
 
