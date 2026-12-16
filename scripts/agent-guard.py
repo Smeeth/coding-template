@@ -24,7 +24,7 @@ KEY_NAME_RE = re.compile(r"^(id_rsa|id_ed25519)$", re.IGNORECASE)
 
 DESTRUCTIVE_PATTERNS = [
     (
-        re.compile(r"(?:^|[;&|(\s])rm\s+(?=[^;&|\n]*(?:-[A-Za-z]*r[A-Za-z]*\b|--recursive\b))(?=[^;&|\n]*(?:-[A-Za-z]*f[A-Za-z]*\b|--force\b))"),
+        re.compile(r"(?:^|[;&|(\s])rm\s+(?=[^;&|\n]*(?:-[A-Za-z]*[rR][A-Za-z]*\b|--recursive\b))(?=[^;&|\n]*(?:-[A-Za-z]*f[A-Za-z]*\b|--force\b))"),
         "Blocked destructive recursive forced delete (`rm -rf`).",
     ),
     (
@@ -46,6 +46,31 @@ DESTRUCTIVE_PATTERNS = [
     (
         re.compile(r"\bgit\b[^;&|\n]*\b(?:checkout\s+(?:--\s|(?:-[A-Za-z]*f|--force)\b)|restore\s)"),
         "Blocked destructive working-tree discard (`git checkout` / `git restore`).",
+    ),
+    (
+        re.compile(r"\bgh\s+auth\s+token\b", re.IGNORECASE),
+        "Blocked `gh auth token` to prevent keyring token exposure.",
+    ),
+    (
+        re.compile(
+            r"\bgh\s+(?:repo\s+(?:delete|archive|edit|rename|create|fork)|pr\s+(?:merge|close|edit|create|ready|reopen|review|comment)|issue\s+(?:create|close|edit|comment|delete)|release\s+(?:create|delete|edit)|secret\b|variable\b|workflow\s+(?:run|enable|disable)|run\s+(?:rerun|cancel|delete))\b",
+            re.IGNORECASE,
+        ),
+        "Blocked mutating GitHub CLI command (read-only policy).",
+    ),
+    (
+        re.compile(
+            r"\bgh\s+api\b[^;&|\n]*(?:(?:-X|--method)\s+(?:POST|PUT|PATCH|DELETE)\b|(?!.*(?:-X|--method)\s+GET\b)(?:\s-[fF]\b|\s--(?:field|raw-field)\b))",
+            re.IGNORECASE,
+        ),
+        "Blocked non-GET `gh api` mutation.",
+    ),
+    (
+        re.compile(
+            r"\b(?:cat|head|tail|less|more|type|Get-Content|gc|sed|awk|grep|rg|bat)\b[^;&|\n]*(?:^|[\s\"'=/\\])\.env(?:\.(?!example\b)[A-Za-z0-9_.-]+)?(?=$|[\s\"'|;&])",
+            re.IGNORECASE,
+        ),
+        "Blocked direct shell read of `.env` secret file.",
     ),
 ]
 
