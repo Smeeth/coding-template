@@ -181,6 +181,8 @@ try {
   Assert-GuardDecision 'agent-guard denies git checkout -f' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"git checkout -f`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard denies gh auth token' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"gh auth token`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard denies gh pr merge 1' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"gh pr merge 1`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies gh api --method=POST' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"gh api repos/a/b --method=POST`"}},`"cwd`":`"$fxJson`"}"
+  Assert-GuardDecision 'agent-guard denies chained gh api -f before GET' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"gh api repos/a/b -f k=v; gh api repos/a/b -X GET`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard denies cat .env' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"cat .env`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard denies Get-Content .env' 'deny' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"Get-Content .env`"}},`"cwd`":`"$fxJson`"}"
   Assert-GuardDecision 'agent-guard allows cat .env.example' 'allow' "{`"toolCall`":{`"name`":`"run_command`",`"args`":{`"CommandLine`":`"cat .env.example`"}},`"cwd`":`"$fxJson`"}"

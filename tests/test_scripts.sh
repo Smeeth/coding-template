@@ -229,6 +229,10 @@ assert_guard_decision "agent-guard denies gh auth token" "deny" \
   "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"gh auth token\"}},\"cwd\":\"$FIXTURE\"}"
 assert_guard_decision "agent-guard denies gh pr merge 1" "deny" \
   "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"gh pr merge 1\"}},\"cwd\":\"$FIXTURE\"}"
+assert_guard_decision "agent-guard denies gh api --method=POST" "deny" \
+  "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"gh api repos/a/b --method=POST\"}},\"cwd\":\"$FIXTURE\"}"
+assert_guard_decision "agent-guard denies chained gh api -f before GET" "deny" \
+  "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"gh api repos/a/b -f k=v; gh api repos/a/b -X GET\"}},\"cwd\":\"$FIXTURE\"}"
 assert_guard_decision "agent-guard denies cat .env" "deny" \
   "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"cat .env\"}},\"cwd\":\"$FIXTURE\"}"
 assert_guard_decision "agent-guard denies Get-Content .env" "deny" \

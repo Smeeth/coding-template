@@ -75,7 +75,7 @@ def detect_repo(root: pathlib.Path) -> str:
         raise ValueError("Could not read git remote 'origin'; pass --repo owner/name explicitly.")
     url = res.stdout.strip()
     m = re.match(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$", url)
-    if not m or not REPO_RE.match(m.group(1)):
+    if not m or not REPO_RE.match(m.group(1)) or any(seg in (".", "..") for seg in m.group(1).split("/")):
         raise ValueError(f"Unsupported or non-GitHub origin remote '{url}'; pass --repo owner/name.")
     return m.group(1)
 
@@ -142,8 +142,12 @@ def github_get(url: str, token: str | None, accept: str = "application/vnd.githu
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, headers=headers, method="GET")
+    max_bytes = 25 * 1024 * 1024
     with _OPENER.open(req, timeout=20) as resp:
-        return resp.read()
+        data = resp.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError("GitHub response exceeded 25 MB safety limit.")
+    return data
 
 
 def github_get_json(url: str, token: str | None) -> dict:
@@ -199,7 +203,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         parser.error("Invalid --branch value.")
     if args.run_id and not RUN_ID_RE.match(args.run_id):
         parser.error("--run-id must be numeric.")
-    if args.repo and not REPO_RE.match(args.repo):
+    if args.repo and (not REPO_RE.match(args.repo) or any(seg in (".", "..") for seg in args.repo.split("/"))):
         parser.error("--repo must match owner/name.")
     return args
 

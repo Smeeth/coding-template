@@ -60,7 +60,7 @@ DESTRUCTIVE_PATTERNS = [
     ),
     (
         re.compile(
-            r"\bgh\s+api\b[^;&|\n]*(?:(?:-X|--method)\s+(?:POST|PUT|PATCH|DELETE)\b|(?!.*(?:-X|--method)\s+GET\b)(?:\s-[fF]\b|\s--(?:field|raw-field)\b))",
+            r"\bgh\s+api\b[^;&|\n]*(?:(?:-X\s*|--method(?:=|\s+))(?:POST|PUT|PATCH|DELETE)\b|(?![^;&|\n]*(?:-X\s*|--method(?:=|\s+))GET\b)(?:\s-[fF]\b|\s--(?:field|raw-field)(?:=|\s|$)))",
             re.IGNORECASE,
         ),
         "Blocked non-GET `gh api` mutation.",
